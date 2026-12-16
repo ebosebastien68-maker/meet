@@ -15,10 +15,14 @@ import {
   StatusBar,
   ScrollView,
   Alert,
+  Image,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { API_BASE_URL } from '../lib/api';
+
+const SESSION_STORAGE_KEY = '@new_relation_user_session';
 
 type ObjectiveCategory = 'business' | 'love' | 'friendship';
 type AccountType = 'public' | 'private';
@@ -50,6 +54,7 @@ interface AuthSession {
     objective_category: ObjectiveCategory | null;
     objective_description: string | null;
     is_verified: boolean;
+    avatar_url: string | null;
   } | null;
 }
 
@@ -86,14 +91,15 @@ export default function IndexScreen() {
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [selectedCategory, setSelectedCategory] = useState<ObjectiveCategory | 'all'>('all');
   const [fetchError, setFetchError] = useState<string | null>(null);
+  const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>({});
 
-  // Session utilisateur connecté
+  // Session utilisateur connecté (persistée via AsyncStorage)
   const [session, setSession] = useState<AuthSession | null>(null);
 
-  // Modale Auth (Inscription / Connexion / OTP / Mot de passe oublié)
+  // Modale Auth (Inscription / Confirmation Email / Connexion / Mot de passe oublié)
   const [authModalVisible, setAuthModalVisible] = useState<boolean>(false);
   const [authMode, setAuthMode] = useState<
-    'login' | 'register' | 'verify_otp' | 'forgot' | 'reset_otp'
+    'login' | 'register' | 'confirm_sent' | 'forgot' | 'forgot_sent'
   >('register');
   const [authLoading, setAuthLoading] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -102,14 +108,60 @@ export default function IndexScreen() {
   const [fullName, setFullName] = useState<string>('');
   const [email, setEmail] = useState<string>('');
   const [password, setPassword] = useState<string>('');
-  const [newPassword, setNewPassword] = useState<string>('');
-  const [otpCode, setOtpCode] = useState<string>('');
   const [accountType, setAccountType] = useState<AccountType>('public');
   const [objectiveCategory, setObjectiveCategory] = useState<ObjectiveCategory>('business');
   const [objectiveDescription, setObjectiveDescription] = useState<string>('');
 
-  // Cible en attente si l'utilisateur a cliqué sur "Messagerie" avant de s'inscrire
+  // Cible en attente si l'utilisateur a cliqué sur "Messagerie" avant de se connecter
   const [pendingChatTarget, setPendingChatTarget] = useState<PublicProfile | null>(null);
+
+  // Restauration de la session depuis AsyncStorage au démarrage
+  useEffect(() => {
+    const restoreSession = async () => {
+      try {
+        const stored = await AsyncStorage.getItem(SESSION_STORAGE_KEY);
+        if (stored) {
+          const parsed: AuthSession = JSON.parse(stored);
+          if (parsed?.access_token && parsed?.user?.id) {
+            setSession(parsed);
+          }
+        }
+      } catch (err) {
+        console.warn('Erreur lecture session AsyncStorage :', err);
+      }
+    };
+    restoreSession();
+  }, []);
+
+  const persistSession = async (newSession: AuthSession) => {
+    setSession(newSession);
+    try {
+      await AsyncStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(newSession));
+    } catch (err) {
+      console.warn('Erreur sauvegarde session AsyncStorage :', err);
+    }
+  };
+
+  const handleLogout = async () => {
+    const performLogout = async () => {
+      setSession(null);
+      try {
+        await AsyncStorage.removeItem(SESSION_STORAGE_KEY);
+      } catch (err) {
+        console.warn('Erreur suppression session AsyncStorage :', err);
+      }
+    };
+
+    if (Platform.OS === 'web') {
+      await performLogout();
+      return;
+    }
+
+    Alert.alert('Déconnexion', 'Voulez-vous vous déconnecter de votre compte ?', [
+      { text: 'Annuler', style: 'cancel' },
+      { text: 'Déconnexion', style: 'destructive', onPress: performLogout },
+    ]);
+  };
 
   const loadProfiles = useCallback(
     async (isRefresh = false) => {
@@ -138,6 +190,7 @@ export default function IndexScreen() {
           throw new Error(json.error || 'Erreur lors du chargement des profils.');
         }
 
+        setFailedAvatars({});
         setProfiles(json.profiles || []);
       } catch (err: any) {
         setFetchError(err.message || 'Impossible de contacter le serveur.');
@@ -154,11 +207,10 @@ export default function IndexScreen() {
   }, [loadProfiles]);
 
   const openAuthModal = (
-    mode: 'login' | 'register' | 'verify_otp' | 'forgot' | 'reset_otp',
+    mode: 'login' | 'register' | 'confirm_sent' | 'forgot' | 'forgot_sent',
     targetProfile: PublicProfile | null = null
   ) => {
     setAuthError(null);
-    setOtpCode('');
     setPendingChatTarget(targetProfile);
     setAuthMode(mode);
     setAuthModalVisible(true);
@@ -181,7 +233,6 @@ export default function IndexScreen() {
       return;
     }
 
-    // Visiteur non connecté -> ouverture directe de l'inscription / connexion rapide
     setAccountType('private');
     openAuthModal('register', target);
   };
@@ -209,7 +260,7 @@ export default function IndexScreen() {
         throw new Error(json.error || 'Échec de l’inscription.');
       }
 
-      setAuthMode('verify_otp');
+      setAuthMode('confirm_sent');
     } catch (err: any) {
       setAuthError(err.message);
     } finally {
@@ -217,7 +268,7 @@ export default function IndexScreen() {
     }
   };
 
-  const handleVerifyOtp = async () => {
+  const handleResendConfirmation = async () => {
     setAuthError(null);
     setAuthLoading(true);
     try {
@@ -225,68 +276,19 @@ export default function IndexScreen() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          action: 'verify_otp',
-          email: email.trim().toLowerCase(),
-          token: otpCode.trim(),
-        }),
-      });
-
-      const json = await response.json();
-      if (!response.ok) {
-        throw new Error(json.error || 'Code OTP invalide.');
-      }
-
-      const newSession: AuthSession = {
-        access_token: json.access_token,
-        refresh_token: json.refresh_token,
-        user: json.user,
-        profile: json.profile,
-      };
-
-      setSession(newSession);
-      setAuthModalVisible(false);
-
-      if (accountType === 'public') {
-        loadProfiles(true);
-      }
-
-      if (pendingChatTarget) {
-        const target = pendingChatTarget;
-        setPendingChatTarget(null);
-        router.push({
-          pathname: '/chat/[id]',
-          params: {
-            id: target.id,
-            name: target.full_name,
-            verified: target.is_verified ? '1' : '0',
-          },
-        });
-      }
-    } catch (err: any) {
-      setAuthError(err.message);
-    } finally {
-      setAuthLoading(false);
-    }
-  };
-
-  const handleResendOtp = async () => {
-    setAuthError(null);
-    setAuthLoading(true);
-    try {
-      const response = await fetch(`${API_BASE_URL}/auth`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'resend_otp',
+          action: 'resend_confirmation',
           email: email.trim().toLowerCase(),
         }),
       });
 
       const json = await response.json();
       if (!response.ok) {
-        throw new Error(json.error || 'Impossible de renvoyer le code.');
+        throw new Error(json.error || 'Impossible de renvoyer l’email.');
       }
-      Alert.alert('Code envoyé', 'Un nouveau code OTP vient d’être envoyé à votre adresse email.');
+      Alert.alert(
+        'Email envoyé',
+        'Un nouvel email de confirmation vient d’être envoyé à votre adresse.'
+      );
     } catch (err: any) {
       setAuthError(err.message);
     } finally {
@@ -320,8 +322,12 @@ export default function IndexScreen() {
         profile: json.profile,
       };
 
-      setSession(newSession);
+      await persistSession(newSession);
       setAuthModalVisible(false);
+
+      if (json.profile?.account_type === 'public') {
+        loadProfiles(true);
+      }
 
       if (pendingChatTarget) {
         const target = pendingChatTarget;
@@ -360,39 +366,7 @@ export default function IndexScreen() {
         throw new Error(json.error || 'Erreur lors de la demande.');
       }
 
-      setAuthMode('reset_otp');
-    } catch (err: any) {
-      setAuthError(err.message);
-    } finally {
-      setAuthLoading(false);
-    }
-  };
-
-  const handleResetPassword = async () => {
-    setAuthError(null);
-    setAuthLoading(true);
-    try {
-      const response = await fetch(`${API_BASE_URL}/auth`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'reset_password',
-          email: email.trim().toLowerCase(),
-          token: otpCode.trim(),
-          new_password: newPassword,
-        }),
-      });
-
-      const json = await response.json();
-      if (!response.ok) {
-        throw new Error(json.error || 'Réinitialisation impossible.');
-      }
-
-      Alert.alert('Succès', 'Votre mot de passe a été modifié. Connectez-vous maintenant.');
-      setPassword('');
-      setNewPassword('');
-      setOtpCode('');
-      setAuthMode('login');
+      setAuthMode('forgot_sent');
     } catch (err: any) {
       setAuthError(err.message);
     } finally {
@@ -408,12 +382,26 @@ export default function IndexScreen() {
       .join('')
       .slice(0, 2)
       .toUpperCase();
+    const showAvatarImage = Boolean(item.avatar_url && !failedAvatars[item.id]);
 
     return (
       <View style={styles.card}>
         <View style={styles.cardHeader}>
           <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{initials || 'U'}</Text>
+            {showAvatarImage ? (
+              <Image
+                source={{ uri: item.avatar_url! }}
+                style={styles.avatarImage}
+                onError={() =>
+                  setFailedAvatars((prev) => ({
+                    ...prev,
+                    [item.id]: true,
+                  }))
+                }
+              />
+            ) : (
+              <Text style={styles.avatarText}>{initials || 'U'}</Text>
+            )}
           </View>
 
           <View style={styles.identityBlock}>
@@ -473,17 +461,34 @@ export default function IndexScreen() {
         {session ? (
           <View style={styles.headerActions}>
             <TouchableOpacity
-              style={styles.inboxBtn}
+              style={styles.iconActionBtn}
+              accessibilityLabel="Amis et messages"
               onPress={() => router.push('/conversations')}
             >
-              <Ionicons name="mail-outline" size={18} color="#FFFFFF" />
-              <Text style={styles.inboxBtnText}>Messages</Text>
+              <Ionicons name="people" size={20} color="#FFFFFF" />
             </TouchableOpacity>
+
             <TouchableOpacity
-              style={styles.logoutBtn}
-              onPress={() => setSession(null)}
+              style={styles.iconActionBtn}
+              accessibilityLabel="Mon profil"
+              onPress={() => router.push('/profile')}
             >
-              <Ionicons name="log-out-outline" size={18} color="#94A3B8" />
+              {session.profile?.avatar_url ? (
+                <Image
+                  source={{ uri: session.profile.avatar_url }}
+                  style={styles.headerAvatarImg}
+                />
+              ) : (
+                <Ionicons name="person-circle" size={22} color="#FFFFFF" />
+              )}
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.logoutIconBtn}
+              accessibilityLabel="Déconnexion"
+              onPress={handleLogout}
+            >
+              <Ionicons name="log-out-outline" size={20} color="#FCA5A5" />
             </TouchableOpacity>
           </View>
         ) : (
@@ -501,7 +506,7 @@ export default function IndexScreen() {
                 openAuthModal('register', null);
               }}
             >
-              <Text style={styles.registerBtnText}>Créer un compte</Text>
+              <Text style={styles.registerBtnText}>Inscription</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -579,7 +584,7 @@ export default function IndexScreen() {
         />
       )}
 
-      {/* MODALE INSCRIPTION / CONNEXION / OTP / MOT DE PASSE OUBLIÉ */}
+      {/* MODALE INSCRIPTION / CONFIRMATION EMAIL / CONNEXION / MOT DE PASSE OUBLIÉ */}
       <Modal
         visible={authModalVisible}
         animationType="slide"
@@ -597,10 +602,10 @@ export default function IndexScreen() {
                   (pendingChatTarget
                     ? `Écrire à ${pendingChatTarget.full_name}`
                     : 'Créer un compte')}
-                {authMode === 'verify_otp' && 'Vérification Email (OTP)'}
+                {authMode === 'confirm_sent' && 'Confirmez votre email'}
                 {authMode === 'login' && 'Connexion'}
                 {authMode === 'forgot' && 'Mot de passe oublié'}
-                {authMode === 'reset_otp' && 'Nouveau mot de passe'}
+                {authMode === 'forgot_sent' && 'Email envoyé'}
               </Text>
               <TouchableOpacity onPress={() => setAuthModalVisible(false)}>
                 <Ionicons name="close" size={24} color="#94A3B8" />
@@ -739,7 +744,7 @@ export default function IndexScreen() {
                     {authLoading ? (
                       <ActivityIndicator color="#FFFFFF" />
                     ) : (
-                      <Text style={styles.submitBtnText}>Recevoir le code OTP</Text>
+                      <Text style={styles.submitBtnText}>S'inscrire</Text>
                     )}
                   </TouchableOpacity>
 
@@ -757,44 +762,35 @@ export default function IndexScreen() {
                 </>
               )}
 
-              {/* VÉRIFICATION OTP INSCRIPTION */}
-              {authMode === 'verify_otp' && (
-                <>
-                  <Text style={styles.helperText}>
-                    Un code de confirmation a été envoyé à {email}. Entrez-le ci-dessous pour activer votre compte.
+              {/* CONFIRMATION EMAIL ENVOYÉE */}
+              {authMode === 'confirm_sent' && (
+                <View style={styles.infoPanel}>
+                  <Ionicons name="mail-unread-outline" size={44} color="#3B82F6" />
+                  <Text style={styles.infoPanelTitle}>Vérifiez votre boîte mail</Text>
+                  <Text style={styles.helperTextCenter}>
+                    Un email de confirmation a été envoyé à{' '}
+                    <Text style={styles.emailHighlight}>{email}</Text>. Ouvrez le lien dans
+                    l’email pour activer votre compte, puis connectez-vous.
                   </Text>
 
-                  <Text style={styles.inputLabel}>Code OTP</Text>
-                  <TextInput
-                    style={[styles.input, styles.otpInput]}
-                    placeholder="000000"
-                    placeholderTextColor="#64748B"
-                    keyboardType="number-pad"
-                    maxLength={8}
-                    value={otpCode}
-                    onChangeText={setOtpCode}
-                  />
-
                   <TouchableOpacity
-                    style={styles.submitBtn}
-                    onPress={handleVerifyOtp}
-                    disabled={authLoading}
+                    style={[styles.submitBtn, { width: '100%' }]}
+                    onPress={() => {
+                      setAuthError(null);
+                      setAuthMode('login');
+                    }}
                   >
-                    {authLoading ? (
-                      <ActivityIndicator color="#FFFFFF" />
-                    ) : (
-                      <Text style={styles.submitBtnText}>Valider le code</Text>
-                    )}
+                    <Text style={styles.submitBtnText}>Aller à la connexion</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
                     style={styles.switchLink}
-                    onPress={handleResendOtp}
+                    onPress={handleResendConfirmation}
                     disabled={authLoading}
                   >
-                    <Text style={styles.switchLinkText}>Renvoyer le code OTP</Text>
+                    <Text style={styles.switchLinkText}>Renvoyer l’email de confirmation</Text>
                   </TouchableOpacity>
-                </>
+                </View>
               )}
 
               {/* CONNEXION */}
@@ -851,7 +847,7 @@ export default function IndexScreen() {
                     }}
                   >
                     <Text style={styles.switchLinkText}>
-                      Pas encore de compte ? Créer un compte
+                      Pas encore de compte ? S'inscrire
                     </Text>
                   </TouchableOpacity>
                 </>
@@ -861,7 +857,7 @@ export default function IndexScreen() {
               {authMode === 'forgot' && (
                 <>
                   <Text style={styles.helperText}>
-                    Entrez votre adresse email pour recevoir un code OTP de réinitialisation.
+                    Entrez votre adresse email pour recevoir un lien de réinitialisation de mot de passe.
                   </Text>
 
                   <Text style={styles.inputLabel}>Adresse Email</Text>
@@ -883,7 +879,7 @@ export default function IndexScreen() {
                     {authLoading ? (
                       <ActivityIndicator color="#FFFFFF" />
                     ) : (
-                      <Text style={styles.submitBtnText}>Envoyer le code OTP</Text>
+                      <Text style={styles.submitBtnText}>Envoyer l'email</Text>
                     )}
                   </TouchableOpacity>
 
@@ -896,46 +892,26 @@ export default function IndexScreen() {
                 </>
               )}
 
-              {/* RÉINITIALISATION MOT DE PASSE AVEC OTP */}
-              {authMode === 'reset_otp' && (
-                <>
-                  <Text style={styles.helperText}>
-                    Saisissez le code OTP reçu par email ainsi que votre nouveau mot de passe.
+              {/* CONFIRMATION EMAIL MOT DE PASSE OUBLIÉ */}
+              {authMode === 'forgot_sent' && (
+                <View style={styles.infoPanel}>
+                  <Ionicons name="checkmark-circle-outline" size={44} color="#10B981" />
+                  <Text style={styles.infoPanelTitle}>Lien de réinitialisation envoyé</Text>
+                  <Text style={styles.helperTextCenter}>
+                    Consultez votre boîte mail (<Text style={styles.emailHighlight}>{email}</Text>)
+                    et cliquez sur le lien reçu pour définir votre nouveau mot de passe.
                   </Text>
 
-                  <Text style={styles.inputLabel}>Code OTP</Text>
-                  <TextInput
-                    style={[styles.input, styles.otpInput]}
-                    placeholder="000000"
-                    placeholderTextColor="#64748B"
-                    keyboardType="number-pad"
-                    maxLength={8}
-                    value={otpCode}
-                    onChangeText={setOtpCode}
-                  />
-
-                  <Text style={styles.inputLabel}>Nouveau mot de passe</Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="Minimum 6 caractères"
-                    placeholderTextColor="#64748B"
-                    secureTextEntry
-                    value={newPassword}
-                    onChangeText={setNewPassword}
-                  />
-
                   <TouchableOpacity
-                    style={styles.submitBtn}
-                    onPress={handleResetPassword}
-                    disabled={authLoading}
+                    style={[styles.submitBtn, { width: '100%' }]}
+                    onPress={() => {
+                      setAuthError(null);
+                      setAuthMode('login');
+                    }}
                   >
-                    {authLoading ? (
-                      <ActivityIndicator color="#FFFFFF" />
-                    ) : (
-                      <Text style={styles.submitBtnText}>Mettre à jour le mot de passe</Text>
-                    )}
+                    <Text style={styles.submitBtnText}>Retour à la connexion</Text>
                   </TouchableOpacity>
-                </>
+                </View>
               )}
             </ScrollView>
           </View>
@@ -975,7 +951,7 @@ const styles = StyleSheet.create({
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
   },
   loginBtn: {
     paddingHorizontal: 12,
@@ -1000,24 +976,31 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
   },
-  inboxBtn: {
-    flexDirection: 'row',
+  iconActionBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(59, 130, 246, 0.22)',
+    borderWidth: 1,
+    borderColor: 'rgba(59, 130, 246, 0.45)',
     alignItems: 'center',
-    gap: 6,
-    backgroundColor: '#3B82F6',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 10,
+    justifyContent: 'center',
+    overflow: 'hidden',
   },
-  inboxBtnText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '700',
+  headerAvatarImg: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
   },
-  logoutBtn: {
-    padding: 8,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+  logoutIconBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(239, 68, 68, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(239, 68, 68, 0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   filterBar: {
     paddingVertical: 12,
@@ -1071,19 +1054,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   avatar: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: 52,
+    height: 52,
+    borderRadius: 26,
     backgroundColor: 'rgba(59, 130, 246, 0.2)',
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: '#3B82F6',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 12,
+    overflow: 'hidden',
+  },
+  avatarImage: {
+    width: '100%',
+    height: '100%',
   },
   avatarText: {
     color: '#FFFFFF',
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: '800',
   },
   identityBlock: {
@@ -1222,11 +1210,33 @@ const styles = StyleSheet.create({
     color: '#FCA5A5',
     fontSize: 13,
   },
+  infoPanel: {
+    alignItems: 'center',
+    paddingVertical: 10,
+  },
+  infoPanelTitle: {
+    color: '#FFFFFF',
+    fontSize: 17,
+    fontWeight: '800',
+    marginTop: 12,
+    marginBottom: 8,
+  },
   helperText: {
     color: '#CBD5E1',
     fontSize: 13,
     lineHeight: 19,
     marginBottom: 14,
+  },
+  helperTextCenter: {
+    color: '#CBD5E1',
+    fontSize: 13,
+    lineHeight: 20,
+    textAlign: 'center',
+    marginBottom: 12,
+  },
+  emailHighlight: {
+    color: '#FFFFFF',
+    fontWeight: '700',
   },
   inputLabel: {
     color: '#CBD5E1',
@@ -1248,12 +1258,6 @@ const styles = StyleSheet.create({
   textArea: {
     minHeight: 84,
     textAlignVertical: 'top',
-  },
-  otpInput: {
-    textAlign: 'center',
-    fontSize: 20,
-    fontWeight: '800',
-    letterSpacing: 6,
   },
   accountTypeSwitch: {
     flexDirection: 'row',
