@@ -1,5 +1,5 @@
-// app/index.tsx
-import React, { useState, useCallback } from 'react';
+// app/index.tsx (En ligne, Filtre local sans requête, Partage par slug, Signalement 3x, Badge non lus)
+import React, { useState, useCallback, useMemo } from 'react';
 import {
   StyleSheet,
   Text,
@@ -18,6 +18,7 @@ import {
   Alert,
   Image,
   Linking,
+  Share,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
@@ -31,11 +32,14 @@ type AccountType = 'public' | 'private';
 
 interface PublicProfile {
   id: string;
+  slug: string | null;
   full_name: string;
   account_type: AccountType;
   objective_category: ObjectiveCategory | null;
   objective_description: string | null;
   is_verified: boolean;
+  is_online: boolean;
+  last_seen_at: string | null;
   avatar_url: string | null;
   created_at: string;
   likes_count: number;
@@ -155,21 +159,19 @@ function RenderVerifiedLinksText({
 export default function IndexScreen() {
   const router = useRouter();
 
-  // Fil public
-  const [profiles, setProfiles] = useState<PublicProfile[]>([]);
+  const [allProfiles, setAllProfiles] = useState<PublicProfile[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [selectedCategory, setSelectedCategory] = useState<ObjectiveCategory | 'all'>('all');
+  const [onlyVerified, setOnlyVerified] = useState<boolean>(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>({});
 
-  // Session utilisateur connecté
   const [session, setSession] = useState<AuthSession | null>(null);
+  const [unreadCount, setUnreadCount] = useState<number>(0);
 
-  // Profil agrandi (plein écran / vue détaillée)
   const [expandedProfile, setExpandedProfile] = useState<PublicProfile | null>(null);
 
-  // Modale Auth
   const [authModalVisible, setAuthModalVisible] = useState<boolean>(false);
   const [authMode, setAuthMode] = useState<
     'login' | 'register' | 'confirm_sent' | 'forgot' | 'forgot_sent'
@@ -185,7 +187,6 @@ export default function IndexScreen() {
   const [objectiveDescription, setObjectiveDescription] = useState<string>('');
   const [pendingChatTarget, setPendingChatTarget] = useState<PublicProfile | null>(null);
 
-  // Modale Likes & Commentaires
   const [interactionsTarget, setInteractionsTarget] = useState<PublicProfile | null>(null);
   const [interactionsTab, setInteractionsTab] = useState<'comments' | 'likes'>('comments');
   const [loadingInteractions, setLoadingInteractions] = useState<boolean>(false);
@@ -193,6 +194,38 @@ export default function IndexScreen() {
   const [commentsList, setCommentsList] = useState<ProfileCommentItem[]>([]);
   const [commentInput, setCommentInput] = useState<string>('');
   const [submittingComment, setSubmittingComment] = useState<boolean>(false);
+
+  // Filtrage 100% local côté frontend sans requête supplémentaire
+  const filteredProfiles = useMemo(() => {
+    return allProfiles.filter((p) => {
+      if (onlyVerified && !p.is_verified) return false;
+      if (selectedCategory !== 'all' && p.objective_category !== selectedCategory) return false;
+      return true;
+    });
+  }, [allProfiles, selectedCategory, onlyVerified]);
+
+  const fetchUnreadCount = useCallback(async (token?: string | null) => {
+    if (!token) {
+      setUnreadCount(0);
+      return;
+    }
+    try {
+      const res = await fetch(`${API_BASE_URL}/chat`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ action: 'unread_count' }),
+      });
+      const json = await res.json();
+      if (res.ok) {
+        setUnreadCount(Number(json.unread_count ?? 0));
+      }
+    } catch {
+      // Ignorer
+    }
+  }, []);
 
   const syncSessionFromStorage = useCallback(async (): Promise<AuthSession | null> => {
     try {
@@ -215,18 +248,19 @@ export default function IndexScreen() {
     setSession(newSession);
     try {
       await AsyncStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(newSession));
-    } catch (err) {
-      console.warn('Erreur sauvegarde session AsyncStorage :', err);
+    } catch {
+      // Ignorer
     }
   };
 
   const handleLogout = async () => {
     const performLogout = async () => {
       setSession(null);
+      setUnreadCount(0);
       try {
         await AsyncStorage.removeItem(SESSION_STORAGE_KEY);
-      } catch (err) {
-        console.warn('Erreur suppression session AsyncStorage :', err);
+      } catch {
+        // Ignorer
       }
       loadProfiles(true, null);
     };
@@ -244,33 +278,21 @@ export default function IndexScreen() {
 
   const loadProfiles = useCallback(
     async (isRefresh = false, overrideToken?: string | null) => {
-      if (isRefresh) {
-        setRefreshing(true);
-      } else {
-        setLoading(true);
-      }
+      if (isRefresh) setRefreshing(true);
+      else setLoading(true);
       setFetchError(null);
 
       try {
         const activeToken =
           overrideToken !== undefined ? overrideToken : session?.access_token ?? null;
 
-        const headers: Record<string, string> = {
-          'Content-Type': 'application/json',
-        };
-        if (activeToken) {
-          headers.Authorization = `Bearer ${activeToken}`;
-        }
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (activeToken) headers.Authorization = `Bearer ${activeToken}`;
 
         const response = await fetch(`${API_BASE_URL}/profiles/public`, {
           method: 'POST',
           headers,
-          body: JSON.stringify({
-            action: 'list',
-            limit: 50,
-            offset: 0,
-            category: selectedCategory !== 'all' ? selectedCategory : undefined,
-          }),
+          body: JSON.stringify({ action: 'list', limit: 100, offset: 0 }),
         });
 
         const json = await response.json();
@@ -279,7 +301,10 @@ export default function IndexScreen() {
         }
 
         setFailedAvatars({});
-        setProfiles(json.profiles || []);
+        setAllProfiles(json.profiles || []);
+        if (activeToken) {
+          fetchUnreadCount(activeToken);
+        }
       } catch (err: any) {
         setFetchError(err.message || 'Impossible de contacter le serveur.');
       } finally {
@@ -287,7 +312,7 @@ export default function IndexScreen() {
         setRefreshing(false);
       }
     },
-    [selectedCategory, session?.access_token]
+    [session?.access_token, fetchUnreadCount]
   );
 
   useFocusEffect(
@@ -331,6 +356,73 @@ export default function IndexScreen() {
     openAuthModal('register', target);
   };
 
+  const handleShareProfile = async (target: PublicProfile) => {
+    const slugCode = target.slug || target.id.slice(0, 8);
+    const baseUrl =
+      Platform.OS === 'web' && typeof window !== 'undefined'
+        ? window.location.origin
+        : API_BASE_URL;
+    const shareUrl = `${baseUrl}/u/${slugCode}`;
+
+    try {
+      await Share.share({
+        message: `Découvrez le profil de ${target.full_name} : ${shareUrl}`,
+        url: shareUrl,
+      });
+    } catch {
+      // Ignorer
+    }
+  };
+
+  const handleReportProfile = async (target: PublicProfile) => {
+    const submitReport = async () => {
+      try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (session?.access_token) {
+          headers.Authorization = `Bearer ${session.access_token}`;
+        }
+
+        const res = await fetch(`${API_BASE_URL}/profiles/public`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            action: 'report',
+            profile_id: target.id,
+            reason: 'Signalement utilisateur',
+          }),
+        });
+
+        const json = await res.json();
+        if (!res.ok) {
+          throw new Error(json.error || 'Signalement impossible.');
+        }
+
+        if (json.hidden) {
+          setAllProfiles((prev) => prev.filter((p) => p.id !== target.id));
+          setExpandedProfile(null);
+        }
+
+        Alert.alert('Signalement', json.message || 'Profil signalé.');
+      } catch (err: any) {
+        Alert.alert('Erreur', err.message || 'Impossible de signaler ce profil.');
+      }
+    };
+
+    if (Platform.OS === 'web') {
+      await submitReport();
+      return;
+    }
+
+    Alert.alert(
+      'Signaler ce profil',
+      `Voulez-vous signaler le profil de ${target.full_name} ?`,
+      [
+        { text: 'Annuler', style: 'cancel' },
+        { text: 'Signaler', style: 'destructive', onPress: submitReport },
+      ]
+    );
+  };
+
   const handleToggleLike = async (target: PublicProfile) => {
     if (!session?.access_token) {
       setExpandedProfile(null);
@@ -341,7 +433,7 @@ export default function IndexScreen() {
     const wasLiked = target.liked_by_me;
     const optimisticDelta = wasLiked ? -1 : 1;
 
-    setProfiles((prev) =>
+    setAllProfiles((prev) =>
       prev.map((p) =>
         p.id === target.id
           ? {
@@ -379,15 +471,13 @@ export default function IndexScreen() {
       });
 
       const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error || 'Action impossible.');
-      }
+      if (!res.ok) throw new Error(json.error || 'Action impossible.');
 
       if (interactionsTarget?.id === target.id) {
         fetchInteractions(target.id);
       }
     } catch {
-      setProfiles((prev) =>
+      setAllProfiles((prev) =>
         prev.map((p) =>
           p.id === target.id
             ? {
@@ -398,17 +488,6 @@ export default function IndexScreen() {
             : p
         )
       );
-      if (expandedProfile?.id === target.id) {
-        setExpandedProfile((prev) =>
-          prev
-            ? {
-                ...prev,
-                liked_by_me: wasLiked,
-                likes_count: Math.max(0, (prev.likes_count || 0) - optimisticDelta),
-              }
-            : null
-        );
-      }
     }
   };
 
@@ -418,10 +497,7 @@ export default function IndexScreen() {
       const res = await fetch(`${API_BASE_URL}/profiles/public`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'get_interactions',
-          profile_id: profileId,
-        }),
+        body: JSON.stringify({ action: 'get_interactions', profile_id: profileId }),
       });
       const json = await res.json();
       if (res.ok) {
@@ -470,16 +546,12 @@ export default function IndexScreen() {
       });
 
       const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error || 'Impossible d’envoyer le commentaire.');
-      }
+      if (!res.ok) throw new Error(json.error || 'Impossible d’envoyer le commentaire.');
 
       setCommentInput('');
-      if (json.comment) {
-        setCommentsList((prev) => [...prev, json.comment]);
-      }
+      if (json.comment) setCommentsList((prev) => [...prev, json.comment]);
 
-      setProfiles((prev) =>
+      setAllProfiles((prev) =>
         prev.map((p) =>
           p.id === interactionsTarget.id
             ? { ...p, comments_count: (p.comments_count || 0) + 1 }
@@ -503,15 +575,12 @@ export default function IndexScreen() {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${session.access_token}`,
         },
-        body: JSON.stringify({
-          action: 'delete_comment',
-          comment_id: commentId,
-        }),
+        body: JSON.stringify({ action: 'delete_comment', comment_id: commentId }),
       });
 
       if (res.ok) {
         setCommentsList((prev) => prev.filter((c) => c.id !== commentId));
-        setProfiles((prev) =>
+        setAllProfiles((prev) =>
           prev.map((p) =>
             p.id === interactionsTarget.id
               ? { ...p, comments_count: Math.max(0, (p.comments_count || 0) - 1) }
@@ -543,9 +612,7 @@ export default function IndexScreen() {
       });
 
       const json = await response.json();
-      if (!response.ok) {
-        throw new Error(json.error || 'Échec de l’inscription.');
-      }
+      if (!response.ok) throw new Error(json.error || 'Échec de l’inscription.');
 
       setAuthMode('confirm_sent');
     } catch (err: any) {
@@ -569,13 +636,8 @@ export default function IndexScreen() {
       });
 
       const json = await response.json();
-      if (!response.ok) {
-        throw new Error(json.error || 'Impossible de renvoyer l’email.');
-      }
-      Alert.alert(
-        'Email envoyé',
-        'Un nouvel email de confirmation vient d’être envoyé à votre adresse.'
-      );
+      if (!response.ok) throw new Error(json.error || 'Impossible de renvoyer l’email.');
+      Alert.alert('Email envoyé', 'Un nouvel email de confirmation vient d’être envoyé.');
     } catch (err: any) {
       setAuthError(err.message);
     } finally {
@@ -598,9 +660,7 @@ export default function IndexScreen() {
       });
 
       const json = await response.json();
-      if (!response.ok) {
-        throw new Error(json.error || 'Identifiants incorrects.');
-      }
+      if (!response.ok) throw new Error(json.error || 'Identifiants incorrects.');
 
       const newSession: AuthSession = {
         access_token: json.access_token,
@@ -646,9 +706,7 @@ export default function IndexScreen() {
       });
 
       const json = await response.json();
-      if (!response.ok) {
-        throw new Error(json.error || 'Erreur lors de la demande.');
-      }
+      if (!response.ok) throw new Error(json.error || 'Erreur lors de la demande.');
 
       setAuthMode('forgot_sent');
     } catch (err: any) {
@@ -656,6 +714,10 @@ export default function IndexScreen() {
     } finally {
       setAuthLoading(false);
     }
+  };
+
+  const isRecentProfile = (isoDate: string) => {
+    return Date.now() - new Date(isoDate).getTime() <= 48 * 3600 * 1000;
   };
 
   const renderProfileCard = ({ item }: { item: PublicProfile }) => {
@@ -667,6 +729,7 @@ export default function IndexScreen() {
       .slice(0, 2)
       .toUpperCase();
     const showAvatarImage = Boolean(item.avatar_url && !failedAvatars[item.id]);
+    const isNew = isRecentProfile(item.created_at);
 
     return (
       <View style={styles.card}>
@@ -690,6 +753,7 @@ export default function IndexScreen() {
             ) : (
               <Text style={styles.avatarText}>{initials || 'U'}</Text>
             )}
+            {item.is_online && <View style={styles.onlineDotCard} />}
           </TouchableOpacity>
 
           <View style={styles.identityBlock}>
@@ -705,23 +769,42 @@ export default function IndexScreen() {
                   style={styles.verifiedIcon}
                 />
               )}
+              {isNew && (
+                <View style={styles.newBadge}>
+                  <Text style={styles.newBadgeText}>Nouveau</Text>
+                </View>
+              )}
             </View>
 
-            {cat && (
-              <View style={[styles.categoryBadge, { backgroundColor: cat.bg }]}>
-                <Ionicons name={cat.icon} size={13} color={cat.color} />
-                <Text style={[styles.categoryText, { color: cat.color }]}>{cat.label}</Text>
-              </View>
-            )}
+            <View style={styles.metaRow}>
+              {cat && (
+                <View style={[styles.categoryBadge, { backgroundColor: cat.bg }]}>
+                  <Ionicons name={cat.icon} size={13} color={cat.color} />
+                  <Text style={[styles.categoryText, { color: cat.color }]}>{cat.label}</Text>
+                </View>
+              )}
+              {item.is_online && (
+                <Text style={styles.onlineLabelText}>En ligne</Text>
+              )}
+            </View>
           </View>
 
-          <TouchableOpacity
-            style={styles.expandBtn}
-            accessibilityLabel="Agrandir le profil"
-            onPress={() => setExpandedProfile(item)}
-          >
-            <Ionicons name="expand-outline" size={18} color="#93C5FD" />
-          </TouchableOpacity>
+          <View style={styles.topRightIcons}>
+            <TouchableOpacity
+              style={styles.miniIconBtn}
+              accessibilityLabel="Partager le profil"
+              onPress={() => handleShareProfile(item)}
+            >
+              <Ionicons name="share-social-outline" size={17} color="#93C5FD" />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.miniIconBtn}
+              accessibilityLabel="Signaler"
+              onPress={() => handleReportProfile(item)}
+            >
+              <Ionicons name="flag-outline" size={17} color="#FCA5A5" />
+            </TouchableOpacity>
+          </View>
         </View>
 
         <View style={styles.objectiveBox}>
@@ -803,7 +886,6 @@ export default function IndexScreen() {
     <SafeAreaView style={styles.safeArea}>
       <StatusBar barStyle="light-content" backgroundColor="#070E26" />
 
-      {/* EN-TÊTE */}
       <View style={styles.header}>
         <View>
           <Text style={styles.brandTitle}>NEW RELATION</Text>
@@ -818,6 +900,13 @@ export default function IndexScreen() {
               onPress={() => router.push('/conversations')}
             >
               <Ionicons name="people" size={20} color="#FFFFFF" />
+              {unreadCount > 0 && (
+                <View style={styles.headerUnreadDot}>
+                  <Text style={styles.headerUnreadText}>
+                    {unreadCount > 9 ? '9+' : unreadCount}
+                  </Text>
+                </View>
+              )}
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -864,7 +953,7 @@ export default function IndexScreen() {
         )}
       </View>
 
-      {/* FILTRES PAR OBJECTIF */}
+      {/* FILTRES LOCAUX (SANS REQUÊTE RÉSEAU) */}
       <View style={styles.filterBar}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterScroll}>
           <TouchableOpacity
@@ -873,6 +962,21 @@ export default function IndexScreen() {
           >
             <Text style={[styles.filterChipText, selectedCategory === 'all' && styles.filterChipTextActive]}>
               Tous
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.filterChip, onlyVerified && styles.filterChipVerifiedActive]}
+            onPress={() => setOnlyVerified((prev) => !prev)}
+          >
+            <Ionicons
+              name="checkmark-circle"
+              size={14}
+              color={onlyVerified ? '#FFFFFF' : '#3B82F6'}
+              style={{ marginRight: 6 }}
+            />
+            <Text style={[styles.filterChipText, onlyVerified && styles.filterChipTextActive]}>
+              Vérifiés
             </Text>
           </TouchableOpacity>
 
@@ -900,7 +1004,6 @@ export default function IndexScreen() {
         </ScrollView>
       </View>
 
-      {/* LISTE VERTICALE DES COMPTES PUBLICS */}
       {loading ? (
         <View style={styles.centerState}>
           <ActivityIndicator size="large" color="#3B82F6" />
@@ -916,7 +1019,7 @@ export default function IndexScreen() {
         </View>
       ) : (
         <FlatList
-          data={profiles}
+          data={filteredProfiles}
           keyExtractor={(item) => item.id}
           renderItem={renderProfileCard}
           contentContainerStyle={styles.listContainer}
@@ -930,13 +1033,13 @@ export default function IndexScreen() {
           ListEmptyComponent={
             <View style={styles.centerState}>
               <Ionicons name="people-outline" size={44} color="#64748B" />
-              <Text style={styles.stateText}>Aucun compte public disponible pour le moment.</Text>
+              <Text style={styles.stateText}>Aucun compte public ne correspond à ce filtre.</Text>
             </View>
           }
         />
       )}
 
-      {/* MODALE PROFIL AGRANDI (IMAGE COMPLÈTE + INFORMATIONS + RÉTRÉCIR) */}
+      {/* MODALE PROFIL AGRANDI */}
       <Modal
         visible={Boolean(expandedProfile)}
         animationType="fade"
@@ -947,13 +1050,31 @@ export default function IndexScreen() {
           <View style={styles.expandedCard}>
             <View style={styles.expandedTopBar}>
               <Text style={styles.expandedHeaderTitle}>Profil complet</Text>
-              <TouchableOpacity
-                style={styles.shrinkBtn}
-                onPress={() => setExpandedProfile(null)}
-              >
-                <Ionicons name="contract-outline" size={18} color="#FFFFFF" />
-                <Text style={styles.shrinkBtnText}>Rétrécir</Text>
-              </TouchableOpacity>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                {expandedProfile && (
+                  <TouchableOpacity
+                    style={styles.miniIconBtn}
+                    onPress={() => handleShareProfile(expandedProfile)}
+                  >
+                    <Ionicons name="share-social-outline" size={18} color="#93C5FD" />
+                  </TouchableOpacity>
+                )}
+                {expandedProfile && (
+                  <TouchableOpacity
+                    style={styles.miniIconBtn}
+                    onPress={() => handleReportProfile(expandedProfile)}
+                  >
+                    <Ionicons name="flag-outline" size={18} color="#FCA5A5" />
+                  </TouchableOpacity>
+                )}
+                <TouchableOpacity
+                  style={styles.shrinkBtn}
+                  onPress={() => setExpandedProfile(null)}
+                >
+                  <Ionicons name="contract-outline" size={18} color="#FFFFFF" />
+                  <Text style={styles.shrinkBtnText}>Rétrécir</Text>
+                </TouchableOpacity>
+              </View>
             </View>
 
             <ScrollView showsVerticalScrollIndicator={false}>
@@ -984,19 +1105,19 @@ export default function IndexScreen() {
                   )}
                 </View>
 
-                {expandedCat && (
-                  <View
-                    style={[
-                      styles.categoryBadge,
-                      { backgroundColor: expandedCat.bg, marginTop: 8 },
-                    ]}
-                  >
-                    <Ionicons name={expandedCat.icon} size={14} color={expandedCat.color} />
-                    <Text style={[styles.categoryText, { color: expandedCat.color, fontSize: 13 }]}>
-                      {expandedCat.label}
-                    </Text>
-                  </View>
-                )}
+                <View style={[styles.metaRow, { marginTop: 8 }]}>
+                  {expandedCat && (
+                    <View style={[styles.categoryBadge, { backgroundColor: expandedCat.bg, marginTop: 0 }]}>
+                      <Ionicons name={expandedCat.icon} size={14} color={expandedCat.color} />
+                      <Text style={[styles.categoryText, { color: expandedCat.color, fontSize: 13 }]}>
+                        {expandedCat.label}
+                      </Text>
+                    </View>
+                  )}
+                  {expandedProfile?.is_online && (
+                    <Text style={styles.onlineLabelText}>En ligne</Text>
+                  )}
+                </View>
 
                 <View style={styles.expandedObjectiveBox}>
                   <Text style={styles.objectiveLabel}>OBJECTIF</Text>
@@ -1008,42 +1129,6 @@ export default function IndexScreen() {
                     textStyle={styles.expandedObjectiveText}
                   />
                 </View>
-
-                {expandedProfile && (
-                  <View style={styles.socialBar}>
-                    <View style={styles.socialLeftGroup}>
-                      <TouchableOpacity
-                        style={styles.socialActionBtn}
-                        onPress={() => handleToggleLike(expandedProfile)}
-                      >
-                        <Ionicons
-                          name={expandedProfile.liked_by_me ? 'heart' : 'heart-outline'}
-                          size={22}
-                          color={expandedProfile.liked_by_me ? '#EC4899' : '#94A3B8'}
-                        />
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        onPress={() => openInteractionsModal(expandedProfile, 'likes')}
-                      >
-                        <Text style={styles.socialCountText}>
-                          {expandedProfile.likes_count || 0}{' '}
-                          {expandedProfile.likes_count > 1 ? 'likes' : 'like'}
-                        </Text>
-                      </TouchableOpacity>
-                    </View>
-
-                    <TouchableOpacity
-                      style={styles.socialActionBtn}
-                      onPress={() => openInteractionsModal(expandedProfile, 'comments')}
-                    >
-                      <Ionicons name="chatbubble-outline" size={19} color="#94A3B8" />
-                      <Text style={styles.socialCountText}>
-                        {expandedProfile.comments_count || 0}{' '}
-                        {expandedProfile.comments_count > 1 ? 'commentaires' : 'commentaire'}
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                )}
 
                 {expandedProfile && (
                   <TouchableOpacity
@@ -1250,7 +1335,7 @@ export default function IndexScreen() {
         </KeyboardAvoidingView>
       </Modal>
 
-      {/* MODALE INSCRIPTION / CONNEXION */}
+      {/* MODALE AUTH */}
       <Modal
         visible={authModalVisible}
         animationType="slide"
@@ -1642,7 +1727,26 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(59, 130, 246, 0.45)',
     alignItems: 'center',
     justifyContent: 'center',
-    overflow: 'hidden',
+    position: 'relative',
+  },
+  headerUnreadDot: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: '#EF4444',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+    borderWidth: 1.5,
+    borderColor: '#0D1B4B',
+  },
+  headerUnreadText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '800',
   },
   headerAvatarImg: {
     width: 38,
@@ -1683,6 +1787,10 @@ const styles = StyleSheet.create({
     backgroundColor: '#3B82F6',
     borderColor: '#3B82F6',
   },
+  filterChipVerifiedActive: {
+    backgroundColor: '#1D4ED8',
+    borderColor: '#60A5FA',
+  },
   filterChipText: {
     color: '#94A3B8',
     fontSize: 13,
@@ -1720,16 +1828,28 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 12,
-    overflow: 'hidden',
+    position: 'relative',
   },
   avatarImage: {
     width: '100%',
     height: '100%',
+    borderRadius: 26,
   },
   avatarText: {
     color: '#FFFFFF',
     fontSize: 17,
     fontWeight: '800',
+  },
+  onlineDotCard: {
+    position: 'absolute',
+    bottom: 0,
+    right: 0,
+    width: 13,
+    height: 13,
+    borderRadius: 7,
+    backgroundColor: '#10B981',
+    borderWidth: 2,
+    borderColor: '#0D1B4B',
   },
   identityBlock: {
     flex: 1,
@@ -1737,6 +1857,7 @@ const styles = StyleSheet.create({
   nameRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
   },
   fullName: {
     fontSize: 17,
@@ -1747,16 +1868,46 @@ const styles = StyleSheet.create({
   verifiedIcon: {
     marginLeft: 6,
   },
-  expandBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: 'rgba(59, 130, 246, 0.14)',
+  newBadge: {
+    marginLeft: 8,
+    backgroundColor: 'rgba(16, 185, 129, 0.18)',
     borderWidth: 1,
-    borderColor: 'rgba(59, 130, 246, 0.3)',
+    borderColor: '#10B981',
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+  },
+  newBadgeText: {
+    color: '#6EE7B7',
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 6,
+  },
+  onlineLabelText: {
+    color: '#10B981',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  topRightIcons: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginLeft: 6,
+  },
+  miniIconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
     alignItems: 'center',
     justifyContent: 'center',
-    marginLeft: 8,
   },
   categoryBadge: {
     flexDirection: 'row',
@@ -1765,7 +1916,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 8,
-    marginTop: 6,
     gap: 5,
   },
   categoryText: {
