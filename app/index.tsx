@@ -1,5 +1,5 @@
 // app/index.tsx
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   StyleSheet,
   Text,
@@ -110,21 +110,29 @@ const CATEGORY_CONFIG: Record<
 const URL_SPLIT_REGEX = /(https?:\/\/[^\s]+|www\.[^\s]+)/gi;
 const URL_TEST_REGEX = /^(https?:\/\/|www\.)/i;
 
-function RenderCommentText({
+function RenderVerifiedLinksText({
   text,
   isAuthorVerified,
+  textStyle,
+  numberOfLines,
 }: {
   text: string;
   isAuthorVerified: boolean;
+  textStyle: any;
+  numberOfLines?: number;
 }) {
   if (!isAuthorVerified) {
-    return <Text style={styles.commentBody}>{text}</Text>;
+    return (
+      <Text style={textStyle} numberOfLines={numberOfLines}>
+        {text}
+      </Text>
+    );
   }
 
   const parts = text.split(URL_SPLIT_REGEX);
 
   return (
-    <Text style={styles.commentBody}>
+    <Text style={textStyle} numberOfLines={numberOfLines}>
       {parts.map((part, index) => {
         if (URL_TEST_REGEX.test(part)) {
           const href = part.startsWith('http') ? part : `https://${part}`;
@@ -157,6 +165,9 @@ export default function IndexScreen() {
 
   // Session utilisateur connecté
   const [session, setSession] = useState<AuthSession | null>(null);
+
+  // Profil agrandi (plein écran / vue détaillée)
+  const [expandedProfile, setExpandedProfile] = useState<PublicProfile | null>(null);
 
   // Modale Auth
   const [authModalVisible, setAuthModalVisible] = useState<boolean>(false);
@@ -298,6 +309,8 @@ export default function IndexScreen() {
   };
 
   const handleOpenChat = (target: PublicProfile) => {
+    setExpandedProfile(null);
+
     if (session?.access_token) {
       if (session.user.id === target.id) {
         Alert.alert('Information', 'Vous ne pouvez pas démarrer une conversation avec vous-même.');
@@ -318,9 +331,9 @@ export default function IndexScreen() {
     openAuthModal('register', target);
   };
 
-  // Toggle Like (utilisateurs authentifiés uniquement)
   const handleToggleLike = async (target: PublicProfile) => {
     if (!session?.access_token) {
+      setExpandedProfile(null);
       openAuthModal('login', null);
       return;
     }
@@ -339,6 +352,18 @@ export default function IndexScreen() {
           : p
       )
     );
+
+    if (expandedProfile?.id === target.id) {
+      setExpandedProfile((prev) =>
+        prev
+          ? {
+              ...prev,
+              liked_by_me: !wasLiked,
+              likes_count: Math.max(0, (prev.likes_count || 0) + optimisticDelta),
+            }
+          : null
+      );
+    }
 
     try {
       const res = await fetch(`${API_BASE_URL}/profiles/public`, {
@@ -362,7 +387,6 @@ export default function IndexScreen() {
         fetchInteractions(target.id);
       }
     } catch {
-      // Rollback si échec
       setProfiles((prev) =>
         prev.map((p) =>
           p.id === target.id
@@ -374,6 +398,17 @@ export default function IndexScreen() {
             : p
         )
       );
+      if (expandedProfile?.id === target.id) {
+        setExpandedProfile((prev) =>
+          prev
+            ? {
+                ...prev,
+                liked_by_me: wasLiked,
+                likes_count: Math.max(0, (prev.likes_count || 0) - optimisticDelta),
+              }
+            : null
+        );
+      }
     }
   };
 
@@ -399,6 +434,7 @@ export default function IndexScreen() {
   };
 
   const openInteractionsModal = (target: PublicProfile, initialTab: 'comments' | 'likes') => {
+    setExpandedProfile(null);
     setInteractionsTarget(target);
     setInteractionsTab(initialTab);
     setCommentInput('');
@@ -635,7 +671,11 @@ export default function IndexScreen() {
     return (
       <View style={styles.card}>
         <View style={styles.cardHeader}>
-          <View style={styles.avatar}>
+          <TouchableOpacity
+            style={styles.avatar}
+            activeOpacity={0.85}
+            onPress={() => setExpandedProfile(item)}
+          >
             {showAvatarImage ? (
               <Image
                 source={{ uri: item.avatar_url! }}
@@ -650,7 +690,7 @@ export default function IndexScreen() {
             ) : (
               <Text style={styles.avatarText}>{initials || 'U'}</Text>
             )}
-          </View>
+          </TouchableOpacity>
 
           <View style={styles.identityBlock}>
             <View style={styles.nameRow}>
@@ -674,16 +714,25 @@ export default function IndexScreen() {
               </View>
             )}
           </View>
+
+          <TouchableOpacity
+            style={styles.expandBtn}
+            accessibilityLabel="Agrandir le profil"
+            onPress={() => setExpandedProfile(item)}
+          >
+            <Ionicons name="expand-outline" size={18} color="#93C5FD" />
+          </TouchableOpacity>
         </View>
 
         <View style={styles.objectiveBox}>
           <Text style={styles.objectiveLabel}>OBJECTIF</Text>
-          <Text style={styles.objectiveDescription}>
-            {item.objective_description || 'Aucune description renseignée.'}
-          </Text>
+          <RenderVerifiedLinksText
+            text={item.objective_description || 'Aucune description renseignée.'}
+            isAuthorVerified={item.is_verified}
+            textStyle={styles.objectiveDescription}
+          />
         </View>
 
-        {/* BARRE SOCIALE : LIKES & COMMENTAIRES */}
         <View style={styles.socialBar}>
           <View style={styles.socialLeftGroup}>
             <TouchableOpacity
@@ -714,17 +763,41 @@ export default function IndexScreen() {
           </TouchableOpacity>
         </View>
 
-        <TouchableOpacity
-          style={styles.messageButton}
-          activeOpacity={0.85}
-          onPress={() => handleOpenChat(item)}
-        >
-          <Ionicons name="chatbubble-ellipses" size={18} color="#FFFFFF" />
-          <Text style={styles.messageButtonText}>Messagerie</Text>
-        </TouchableOpacity>
+        <View style={styles.cardButtonsRow}>
+          <TouchableOpacity
+            style={styles.detailsButton}
+            activeOpacity={0.85}
+            onPress={() => setExpandedProfile(item)}
+          >
+            <Ionicons name="expand-outline" size={17} color="#CBD5E1" />
+            <Text style={styles.detailsButtonText}>Agrandir</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.messageButton, { flex: 1 }]}
+            activeOpacity={0.85}
+            onPress={() => handleOpenChat(item)}
+          >
+            <Ionicons name="chatbubble-ellipses" size={18} color="#FFFFFF" />
+            <Text style={styles.messageButtonText}>Messagerie</Text>
+          </TouchableOpacity>
+        </View>
       </View>
     );
   };
+
+  const expandedCat = expandedProfile?.objective_category
+    ? CATEGORY_CONFIG[expandedProfile.objective_category]
+    : null;
+  const expandedInitials = (expandedProfile?.full_name || 'U')
+    .split(' ')
+    .map((p) => p[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+  const expandedHasValidImg = Boolean(
+    expandedProfile?.avatar_url && !failedAvatars[expandedProfile.id]
+  );
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -863,6 +936,131 @@ export default function IndexScreen() {
         />
       )}
 
+      {/* MODALE PROFIL AGRANDI (IMAGE COMPLÈTE + INFORMATIONS + RÉTRÉCIR) */}
+      <Modal
+        visible={Boolean(expandedProfile)}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setExpandedProfile(null)}
+      >
+        <View style={styles.expandedOverlay}>
+          <View style={styles.expandedCard}>
+            <View style={styles.expandedTopBar}>
+              <Text style={styles.expandedHeaderTitle}>Profil complet</Text>
+              <TouchableOpacity
+                style={styles.shrinkBtn}
+                onPress={() => setExpandedProfile(null)}
+              >
+                <Ionicons name="contract-outline" size={18} color="#FFFFFF" />
+                <Text style={styles.shrinkBtnText}>Rétrécir</Text>
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <View style={styles.expandedImageWrapper}>
+                {expandedHasValidImg ? (
+                  <Image
+                    source={{ uri: expandedProfile!.avatar_url! }}
+                    style={styles.expandedFullImage}
+                    resizeMode="contain"
+                  />
+                ) : (
+                  <View style={styles.expandedFallbackAvatar}>
+                    <Text style={styles.expandedFallbackInitials}>{expandedInitials}</Text>
+                  </View>
+                )}
+              </View>
+
+              <View style={styles.expandedInfoBody}>
+                <View style={styles.expandedNameRow}>
+                  <Text style={styles.expandedName}>{expandedProfile?.full_name}</Text>
+                  {expandedProfile?.is_verified && (
+                    <Ionicons
+                      name="checkmark-circle"
+                      size={22}
+                      color="#3B82F6"
+                      style={{ marginLeft: 8 }}
+                    />
+                  )}
+                </View>
+
+                {expandedCat && (
+                  <View
+                    style={[
+                      styles.categoryBadge,
+                      { backgroundColor: expandedCat.bg, marginTop: 8 },
+                    ]}
+                  >
+                    <Ionicons name={expandedCat.icon} size={14} color={expandedCat.color} />
+                    <Text style={[styles.categoryText, { color: expandedCat.color, fontSize: 13 }]}>
+                      {expandedCat.label}
+                    </Text>
+                  </View>
+                )}
+
+                <View style={styles.expandedObjectiveBox}>
+                  <Text style={styles.objectiveLabel}>OBJECTIF</Text>
+                  <RenderVerifiedLinksText
+                    text={
+                      expandedProfile?.objective_description || 'Aucune description renseignée.'
+                    }
+                    isAuthorVerified={Boolean(expandedProfile?.is_verified)}
+                    textStyle={styles.expandedObjectiveText}
+                  />
+                </View>
+
+                {expandedProfile && (
+                  <View style={styles.socialBar}>
+                    <View style={styles.socialLeftGroup}>
+                      <TouchableOpacity
+                        style={styles.socialActionBtn}
+                        onPress={() => handleToggleLike(expandedProfile)}
+                      >
+                        <Ionicons
+                          name={expandedProfile.liked_by_me ? 'heart' : 'heart-outline'}
+                          size={22}
+                          color={expandedProfile.liked_by_me ? '#EC4899' : '#94A3B8'}
+                        />
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        onPress={() => openInteractionsModal(expandedProfile, 'likes')}
+                      >
+                        <Text style={styles.socialCountText}>
+                          {expandedProfile.likes_count || 0}{' '}
+                          {expandedProfile.likes_count > 1 ? 'likes' : 'like'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    <TouchableOpacity
+                      style={styles.socialActionBtn}
+                      onPress={() => openInteractionsModal(expandedProfile, 'comments')}
+                    >
+                      <Ionicons name="chatbubble-outline" size={19} color="#94A3B8" />
+                      <Text style={styles.socialCountText}>
+                        {expandedProfile.comments_count || 0}{' '}
+                        {expandedProfile.comments_count > 1 ? 'commentaires' : 'commentaire'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+
+                {expandedProfile && (
+                  <TouchableOpacity
+                    style={[styles.messageButton, { marginTop: 16 }]}
+                    activeOpacity={0.85}
+                    onPress={() => handleOpenChat(expandedProfile)}
+                  >
+                    <Ionicons name="chatbubble-ellipses" size={18} color="#FFFFFF" />
+                    <Text style={styles.messageButtonText}>Envoyer un message</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
       {/* MODALE LIKES & COMMENTAIRES */}
       <Modal
         visible={Boolean(interactionsTarget)}
@@ -884,7 +1082,6 @@ export default function IndexScreen() {
               </TouchableOpacity>
             </View>
 
-            {/* ONGLETS COMMENTAIRES / LIKES */}
             <View style={styles.tabRow}>
               <TouchableOpacity
                 style={[styles.tabBtn, interactionsTab === 'comments' && styles.tabBtnActive]}
@@ -1001,9 +1198,10 @@ export default function IndexScreen() {
                             )}
                           </View>
 
-                          <RenderCommentText
+                          <RenderVerifiedLinksText
                             text={c.content}
                             isAuthorVerified={isVerifiedAuthor}
+                            textStyle={styles.commentBody}
                           />
                         </View>
                       );
@@ -1549,6 +1747,17 @@ const styles = StyleSheet.create({
   verifiedIcon: {
     marginLeft: 6,
   },
+  expandBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: 'rgba(59, 130, 246, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(59, 130, 246, 0.3)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 8,
+  },
   categoryBadge: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1609,8 +1818,30 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
   },
-  messageButton: {
+  cardButtonsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
     marginTop: 12,
+  },
+  detailsButton: {
+    backgroundColor: 'rgba(255, 255, 255, 0.07)',
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.25)',
+    borderRadius: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  detailsButtonText: {
+    color: '#E2E8F0',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  messageButton: {
     backgroundColor: '#3B82F6',
     borderRadius: 12,
     paddingVertical: 12,
@@ -1623,6 +1854,106 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 15,
     fontWeight: '700',
+  },
+  expandedOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(3, 7, 18, 0.94)',
+    justifyContent: 'center',
+    padding: 14,
+  },
+  expandedCard: {
+    backgroundColor: '#0D1B4B',
+    borderRadius: 22,
+    maxHeight: '92%',
+    maxWidth: 680,
+    width: '100%',
+    alignSelf: 'center',
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(59, 130, 246, 0.4)',
+  },
+  expandedTopBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    backgroundColor: '#070E26',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  expandedHeaderTitle: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  shrinkBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(59, 130, 246, 0.25)',
+    borderWidth: 1,
+    borderColor: '#3B82F6',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 10,
+  },
+  shrinkBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  expandedImageWrapper: {
+    width: '100%',
+    height: 360,
+    backgroundColor: '#040918',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  expandedFullImage: {
+    width: '100%',
+    height: '100%',
+  },
+  expandedFallbackAvatar: {
+    width: 140,
+    height: 140,
+    borderRadius: 70,
+    backgroundColor: 'rgba(59, 130, 246, 0.22)',
+    borderWidth: 2,
+    borderColor: '#3B82F6',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  expandedFallbackInitials: {
+    color: '#FFFFFF',
+    fontSize: 48,
+    fontWeight: '800',
+  },
+  expandedInfoBody: {
+    padding: 18,
+  },
+  expandedNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  expandedName: {
+    color: '#FFFFFF',
+    fontSize: 22,
+    fontWeight: '800',
+    flexShrink: 1,
+  },
+  expandedObjectiveBox: {
+    marginTop: 14,
+    padding: 14,
+    borderRadius: 14,
+    backgroundColor: 'rgba(7, 14, 38, 0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  expandedObjectiveText: {
+    color: '#F1F5F9',
+    fontSize: 15,
+    lineHeight: 22,
   },
   centerState: {
     flex: 1,
