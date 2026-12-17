@@ -179,6 +179,11 @@ export default function ChatRoomScreen() {
         });
       });
 
+      socket.on('message:deleted', (p: { conversation_id: string; message_id: string }) => {
+        if (p.conversation_id !== activeConvId) return;
+        setMessages((prev) => prev.filter((m) => m.id !== p.message_id));
+      });
+
       socket.on('typing', (payload: { conversation_id?: string; user_id?: string; is_typing?: boolean }) => {
         if (payload?.conversation_id === activeConvId && payload?.user_id !== uid) {
           setOtherTyping(Boolean(payload.is_typing));
@@ -569,6 +574,38 @@ export default function ChatRoomScreen() {
     return `${m}:${s < 10 ? '0' : ''}${s}`;
   };
 
+  const deleteMessage = async (messageId: string) => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/chat`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ action: 'delete_message', message_id: messageId }),
+      });
+      if (!res.ok) throw new Error();
+      setMessages((prev) => prev.filter((m) => m.id !== messageId));
+    } catch {
+      Alert.alert('Erreur', 'Impossible de supprimer le message.');
+    }
+  };
+
+  const confirmDelete = (item: ChatMessage) => {
+    if (item.sender_id !== myUserId) return;
+    Alert.alert('Supprimer ce message ?', 'Il sera supprimé pour vous deux.', [
+      { text: 'Annuler', style: 'cancel' },
+      { text: 'Supprimer', style: 'destructive', onPress: () => deleteMessage(item.id) },
+    ]);
+  };
+
+  // Arrête la lecture d'un vocal supprimé
+  useEffect(() => {
+    if (playingMsgId && !messages.some((m) => m.id === playingMsgId)) {
+      stopMsgSound();
+    }
+  }, [messages, playingMsgId]);
+
   const renderMessage = ({ item }: { item: ChatMessage }) => {
     const isMine = item.sender_id === myUserId;
     const isCurrentAudio = playingMsgId === item.id;
@@ -578,9 +615,16 @@ export default function ChatRoomScreen() {
 
     return (
       <View style={[styles.bubbleRow, isMine ? styles.bubbleRowMine : styles.bubbleRowOther]}>
-        <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleOther]}>
+        <Pressable
+          style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleOther]}
+          onLongPress={() => confirmDelete(item)}
+        >
           {item.message_type === 'image' && item.media_url ? (
-            <TouchableOpacity activeOpacity={0.9} onPress={() => setExpandedImageUrl(item.media_url)}>
+            <TouchableOpacity
+              activeOpacity={0.9}
+              onPress={() => setExpandedImageUrl(item.media_url)}
+              onLongPress={() => confirmDelete(item)}
+            >
               <Image source={{ uri: item.media_url }} style={styles.chatImage} resizeMode="cover" />
             </TouchableOpacity>
           ) : item.message_type === 'audio' && item.media_url ? (
@@ -631,7 +675,7 @@ export default function ChatRoomScreen() {
           ) : (
             <Text style={styles.bubbleText}>{item.content}</Text>
           )}
-        </View>
+        </Pressable>
       </View>
     );
   };
