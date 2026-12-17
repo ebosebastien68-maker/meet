@@ -195,6 +195,10 @@ export default function IndexScreen() {
   const [commentInput, setCommentInput] = useState<string>('');
   const [submittingComment, setSubmittingComment] = useState<boolean>(false);
 
+  // Modale de confirmation de signalement (Web & Mobile)
+  const [reportTarget, setReportTarget] = useState<PublicProfile | null>(null);
+  const [reportLoading, setReportLoading] = useState<boolean>(false);
+
   // Filtrage 100% local côté frontend sans requête supplémentaire
   const filteredProfiles = useMemo(() => {
     return allProfiles.filter((p) => {
@@ -374,53 +378,45 @@ export default function IndexScreen() {
     }
   };
 
-  const handleReportProfile = async (target: PublicProfile) => {
-    const submitReport = async () => {
-      try {
-        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-        if (session?.access_token) {
-          headers.Authorization = `Bearer ${session.access_token}`;
-        }
+  // Ouvre la modale de confirmation (remplace Alert.alert sur Web & Mobile)
+  const handleReportProfile = (target: PublicProfile) => {
+    setReportTarget(target);
+  };
 
-        const res = await fetch(`${API_BASE_URL}/profiles/public`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            action: 'report',
-            profile_id: target.id,
-            reason: 'Signalement utilisateur',
-          }),
-        });
-
-        const json = await res.json();
-        if (!res.ok) {
-          throw new Error(json.error || 'Signalement impossible.');
-        }
-
-        if (json.hidden) {
-          setAllProfiles((prev) => prev.filter((p) => p.id !== target.id));
-          setExpandedProfile(null);
-        }
-
-        Alert.alert('Signalement', json.message || 'Profil signalé.');
-      } catch (err: any) {
-        Alert.alert('Erreur', err.message || 'Impossible de signaler ce profil.');
+  const confirmReportProfile = async () => {
+    if (!reportTarget) return;
+    setReportLoading(true);
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (session?.access_token) {
+        headers.Authorization = `Bearer ${session.access_token}`;
       }
-    };
 
-    if (Platform.OS === 'web') {
-      await submitReport();
-      return;
+      const res = await fetch(`${API_BASE_URL}/profiles/public`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          action: 'report',
+          profile_id: reportTarget.id,
+          reason: 'Signalement utilisateur',
+        }),
+      });
+
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Signalement impossible.');
+
+      if (json.hidden) {
+        setAllProfiles((prev) => prev.filter((p) => p.id !== reportTarget.id));
+        setExpandedProfile(null);
+      }
+
+      setReportTarget(null);
+      Alert.alert('Signalement', json.message || 'Profil signalé.');
+    } catch (err: any) {
+      Alert.alert('Erreur', err.message || 'Impossible de signaler ce profil.');
+    } finally {
+      setReportLoading(false);
     }
-
-    Alert.alert(
-      'Signaler ce profil',
-      `Voulez-vous signaler le profil de ${target.full_name} ?`,
-      [
-        { text: 'Annuler', style: 'cancel' },
-        { text: 'Signaler', style: 'destructive', onPress: submitReport },
-      ]
-    );
   };
 
   const handleToggleLike = async (target: PublicProfile) => {
@@ -1658,6 +1654,53 @@ export default function IndexScreen() {
             </ScrollView>
           </View>
         </KeyboardAvoidingView>
+      </Modal>
+
+      {/* MODALE CONFIRMATION SIGNALEMENT (Web & Mobile) */}
+      <Modal
+        visible={Boolean(reportTarget)}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setReportTarget(null)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Confirmer le signalement</Text>
+              <TouchableOpacity onPress={() => setReportTarget(null)}>
+                <Ionicons name="close" size={24} color="#94A3B8" />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={styles.helperText}>
+              Êtes-vous sûr de vouloir signaler le profil de{' '}
+              <Text style={styles.emailHighlight}>{reportTarget?.full_name}</Text> ?
+              À partir de 3 signalements, ce profil sera automatiquement masqué.
+            </Text>
+
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
+              <TouchableOpacity
+                style={[styles.detailsButton, { flex: 1 }]}
+                onPress={() => setReportTarget(null)}
+                disabled={reportLoading}
+              >
+                <Text style={styles.detailsButtonText}>Annuler</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.messageButton, { flex: 1, backgroundColor: '#EF4444' }]}
+                onPress={confirmReportProfile}
+                disabled={reportLoading}
+              >
+                {reportLoading ? (
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                ) : (
+                  <Text style={styles.messageButtonText}>Oui, signaler</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
       </Modal>
     </SafeAreaView>
   );
