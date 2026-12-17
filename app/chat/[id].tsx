@@ -1,387 +1,510 @@
-// app/chat/[id].tsx (Messagerie temps réel Socket.io)
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+// app/chat/[id].tsx
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  StyleSheet,
-  Text,
-  View,
-  FlatList,
-  TextInput,
-  TouchableOpacity,
   ActivityIndicator,
-  SafeAreaView,
-  StatusBar,
+  Alert,
+  FlatList,
+  Image,
   KeyboardAvoidingView,
   Platform,
-} from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Ionicons } from '@expo/vector-icons';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { io, Socket } from 'socket.io-client';
-import { API_BASE_URL } from '../../lib/api';
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native'
+import { useLocalSearchParams } from 'expo-router'
+import * as ImagePicker from 'expo-image-picker'
+import { Audio } from 'expo-av'
+import { supabase } from '../../src/lib/supabase'
+import { connectSocket, getSocket } from '../../src/lib/socket'
 
-const SESSION_STORAGE_KEY = '@new_relation_user_session';
+const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || 'https://backhend-new-relation.onrender.com'
 
 interface ChatMessage {
-  id: string;
-  conversation_id: string;
-  sender_id: string;
-  type: 'text' | 'image' | 'audio';
-  content: string;
-  media_duration: number | null;
-  is_read: boolean;
-  created_at: string;
+  id: string
+  conversation_id: string
+  sender_id: string
+  content: string
+  message_type: 'text' | 'image' | 'audio'
+  media_url?: string | null
+  media_duration?: number | null
+  created_at: string
 }
 
-export default function ChatRoomScreen() {
-  const router = useRouter();
-  const params = useLocalSearchParams<{
-    id: string;
-    conversationId?: string;
-    name?: string;
-    verified?: string;
-  }>();
+export default function ChatScreen() {
+  const { id, otherUserId, otherName } = useLocalSearchParams<{
+    id: string
+    otherUserId?: string
+    otherName?: string
+  }>()
 
-  const targetUserId = String(params.id ?? '');
-  const contactName = String(params.name ?? 'Discussion');
-  const isVerified = params.verified === '1';
+  const conversationId = String(id || '')
+  const [myUserId, setMyUserId] = useState<string>('')
+  const [token, setToken] = useState<string>('')
+  const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [input, setInput] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [sending, setSending] = useState(false)
+  const [otherOnline, setOtherOnline] = useState(false)
+  const [otherTyping, setOtherTyping] = useState(false)
+  const [recording, setRecording] = useState<Audio.Recording | null>(null)
+  const [recordingSeconds, setRecordingSeconds] = useState(0)
+  const [playingId, setPlayingId] = useState<string | null>(null)
 
-  const socketRef = useRef<Socket | null>(null);
-  const flatListRef = useRef<FlatList<ChatMessage> | null>(null);
-  const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const listRef = useRef<FlatList>(null)
+  const soundRef = useRef<Audio.Sound | null>(null)
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const [myUserId, setMyUserId] = useState<string>('');
-  const [conversationId, setConversationId] = useState<string>(params.conversationId || '');
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [inputText, setInputText] = useState<string>('');
-  const [loading, setLoading] = useState<boolean>(true);
-  const [otherTyping, setOtherTyping] = useState<boolean>(false);
+  const scrollToEnd = () => {
+    setTimeout(() => {
+      listRef.current?.scrollToEnd({ animated: true })
+    }, 80)
+  }
 
-  const setupChat = useCallback(async () => {
-    try {
-      const stored = await AsyncStorage.getItem(SESSION_STORAGE_KEY);
-      if (!stored) {
-        router.replace('/');
-        return;
-      }
+  const uploadMediaToStorage = async (uri: string, folder: 'images' | 'audio', ext: string, contentType: string) => {
+    const response = await fetch(uri)
+    const blob = await response.blob()
+    const path = `${conversationId}/${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
 
-      const session = JSON.parse(stored);
-      const token = session?.access_token;
-      const uid = session?.user?.id;
-      if (!token || !uid) {
-        router.replace('/');
-        return;
-      }
+    const { error } = await supabase.storage.from('chat-media').upload(path, blob, {
+      contentType,
+      upsert: false,
+    })
 
-      setMyUserId(uid);
+    if (error) throw error
 
-      let activeConvId = params.conversationId || '';
-      if (!activeConvId) {
-        const convRes = await fetch(`${API_BASE_URL}/chat`, {
+    const { data } = supabase.storage.from('chat-media').getPublicUrl(path)
+    return data.publicUrl
+  }
+
+  const sendPayload = useCallback(
+    async (payload: {
+      message_type: 'text' | 'image' | 'audio'
+      content?: string
+      media_url?: string
+      media_duration?: number
+    }) => {
+      if (!token || !conversationId) return
+      setSending(true)
+      try {
+        const res = await fetch(`${BACKEND_URL}/chat`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${token}`,
           },
           body: JSON.stringify({
-            action: 'get_or_create_conversation',
-            target_user_id: targetUserId,
+            action: 'send_message',
+            conversation_id: conversationId,
+            ...payload,
           }),
-        });
-        const convJson = await convRes.json();
-        if (convRes.ok && convJson.conversation?.id) {
-          activeConvId = convJson.conversation.id;
+        })
+
+        const json = await res.json()
+        if (!res.ok) {
+          Alert.alert('Erreur', json.error || 'Envoi impossible.')
+          return
         }
+
+        const msg: ChatMessage = json.message
+        setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]))
+        scrollToEnd()
+      } catch {
+        Alert.alert('Erreur', 'Impossible de contacter le serveur.')
+      } finally {
+        setSending(false)
       }
-
-      if (!activeConvId) return;
-      setConversationId(activeConvId);
-
-      const msgRes = await fetch(`${API_BASE_URL}/chat`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          action: 'list_messages',
-          conversation_id: activeConvId,
-        }),
-      });
-      const msgJson = await msgRes.json();
-      if (msgRes.ok) {
-        setMessages(msgJson.messages ?? []);
-      }
-
-      const socket = io(API_BASE_URL, {
-        auth: { token },
-        transports: ['websocket', 'polling'],
-      });
-      socketRef.current = socket;
-
-      socket.on('connect', () => {
-        socket.emit('join_conversation', activeConvId);
-        socket.emit('mark_read', { conversation_id: activeConvId });
-      });
-
-      socket.on('receive_message', (msg: ChatMessage) => {
-        if (msg.conversation_id !== activeConvId) return;
-        setMessages((prev) => {
-          if (prev.some((m) => m.id === msg.id)) return prev;
-          return [...prev, msg];
-        });
-        if (msg.sender_id !== uid) {
-          socket.emit('mark_read', { conversation_id: activeConvId });
-        }
-      });
-
-      socket.on('user_typing', (payload: { conversation_id: string; user_id: string; typing: boolean }) => {
-        if (payload.conversation_id === activeConvId && payload.user_id !== uid) {
-          setOtherTyping(Boolean(payload.typing));
-        }
-      });
-
-      socket.on('messages_read', (payload: { conversation_id: string; reader_id: string }) => {
-        if (payload.conversation_id === activeConvId && payload.reader_id !== uid) {
-          setMessages((prev) => prev.map((m) => (m.sender_id === uid ? { ...m, is_read: true } : m)));
-        }
-      });
-    } finally {
-      setLoading(false);
-    }
-  }, [params.conversationId, router, targetUserId]);
+    },
+    [token, conversationId]
+  )
 
   useEffect(() => {
-    setupChat();
-    return () => {
-      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
-      if (conversationId) {
-        socketRef.current?.emit('leave_conversation', conversationId);
+    let mounted = true
+    let cleanupSocket: (() => void) | undefined
+
+    ;(async () => {
+      try {
+        const { data: sessionData } = await supabase.auth.getSession()
+        const session = sessionData?.session
+        if (!session || !mounted) {
+          setLoading(false)
+          return
+        }
+
+        setMyUserId(session.user.id)
+        setToken(session.access_token)
+
+        const res = await fetch(`${BACKEND_URL}/chat`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${session.access_token}`,
+          },
+          body: JSON.stringify({
+            action: 'get_messages',
+            conversation_id: conversationId,
+          }),
+        })
+
+        if (res.ok) {
+          const json = await res.json()
+          if (mounted) setMessages(json.messages ?? [])
+        }
+
+        const socket = connectSocket(session.access_token)
+        socket.emit('conversation:join', conversationId)
+
+        const onNewMessage = (msg: ChatMessage) => {
+          if (msg.conversation_id !== conversationId) return
+          setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]))
+          scrollToEnd()
+        }
+
+        const onPresenceList = (payload: { online_user_ids?: string[] }) => {
+          if (otherUserId && Array.isArray(payload?.online_user_ids)) {
+            setOtherOnline(payload.online_user_ids.includes(otherUserId))
+          }
+        }
+
+        const onPresenceUpdate = (payload: { user_id: string; is_online: boolean }) => {
+          if (otherUserId && payload.user_id === otherUserId) {
+            setOtherOnline(Boolean(payload.is_online))
+          }
+        }
+
+        const onTyping = (payload: { conversation_id: string; user_id: string; is_typing: boolean }) => {
+          if (payload.conversation_id === conversationId && payload.user_id !== session.user.id) {
+            setOtherTyping(Boolean(payload.is_typing))
+          }
+        }
+
+        socket.on('message:new', onNewMessage)
+        socket.on('presence:list', onPresenceList)
+        socket.on('presence:update', onPresenceUpdate)
+        socket.on('typing', onTyping)
+
+        cleanupSocket = () => {
+          const s = getSocket()
+          s?.emit('conversation:leave', conversationId)
+          s?.off('message:new', onNewMessage)
+          s?.off('presence:list', onPresenceList)
+          s?.off('presence:update', onPresenceUpdate)
+          s?.off('typing', onTyping)
+        }
+      } finally {
+        if (mounted) {
+          setLoading(false)
+          scrollToEnd()
+        }
       }
-      socketRef.current?.disconnect();
-      socketRef.current = null;
-    };
-  }, [setupChat]);
+    })()
 
-  const handleInputChange = (val: string) => {
-    setInputText(val);
-    if (!socketRef.current || !conversationId) return;
+    return () => {
+      mounted = false
+      cleanupSocket?.()
+      if (timerRef.current) clearInterval(timerRef.current)
+      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current)
+      if (soundRef.current) {
+        soundRef.current.unloadAsync().catch(() => {})
+      }
+    }
+  }, [conversationId, otherUserId])
 
-    socketRef.current.emit('typing_start', { conversation_id: conversationId });
+  const handleTextChange = (text: string) => {
+    setInput(text)
+    const socket = getSocket()
+    if (!socket) return
 
-    if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+    socket.emit('typing', { conversation_id: conversationId, is_typing: text.length > 0 })
+    if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current)
     typingTimeoutRef.current = setTimeout(() => {
-      socketRef.current?.emit('typing_stop', { conversation_id: conversationId });
-    }, 1500);
-  };
+      socket.emit('typing', { conversation_id: conversationId, is_typing: false })
+    }, 1500)
+  }
 
-  const handleSend = () => {
-    const trimmed = inputText.trim();
-    if (!trimmed || !conversationId || !socketRef.current) return;
+  const handleSendText = async () => {
+    const trimmed = input.trim()
+    if (!trimmed) return
+    setInput('')
+    getSocket()?.emit('typing', { conversation_id: conversationId, is_typing: false })
+    await sendPayload({ message_type: 'text', content: trimmed })
+  }
 
-    socketRef.current.emit('send_message', {
-      conversation_id: conversationId,
-      type: 'text',
-      content: trimmed,
-    });
-    socketRef.current.emit('typing_stop', { conversation_id: conversationId });
-    setInputText('');
-  };
+  const handlePickImage = async () => {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync()
+    if (!permission.granted) {
+      Alert.alert('Permission requise', 'Autorisez l’accès à la galerie pour envoyer une image.')
+      return
+    }
 
-  const renderMessage = ({ item }: { item: ChatMessage }) => {
-    const isMine = item.sender_id === myUserId;
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      quality: 0.75,
+    })
+
+    if (result.canceled || !result.assets?.[0]?.uri) return
+
+    try {
+      setSending(true)
+      const asset = result.assets[0]
+      const ext = asset.uri.split('.').pop()?.split('?')[0] || 'jpg'
+      const publicUrl = await uploadMediaToStorage(asset.uri, 'images', ext, `image/${ext === 'jpg' ? 'jpeg' : ext}`)
+      await sendPayload({ message_type: 'image', content: 'Image', media_url: publicUrl })
+    } catch {
+      Alert.alert('Erreur', 'Impossible d’envoyer l’image.')
+    } finally {
+      setSending(false)
+    }
+  }
+
+  const handleToggleRecording = async () => {
+    if (recording) {
+      try {
+        if (timerRef.current) clearInterval(timerRef.current)
+        const duration = recordingSeconds
+        await recording.stopAndUnloadAsync()
+        const uri = recording.getURI()
+        setRecording(null)
+        setRecordingSeconds(0)
+
+        if (!uri) return
+        setSending(true)
+        const publicUrl = await uploadMediaToStorage(uri, 'audio', 'm4a', 'audio/m4a')
+        await sendPayload({
+          message_type: 'audio',
+          content: 'Note vocale',
+          media_url: publicUrl,
+          media_duration: duration,
+        })
+      } catch {
+        Alert.alert('Erreur', 'Impossible d’envoyer la note vocale.')
+      } finally {
+        setSending(false)
+      }
+      return
+    }
+
+    try {
+      const perm = await Audio.requestPermissionsAsync()
+      if (!perm.granted) {
+        Alert.alert('Permission requise', 'Autorisez le micro pour enregistrer une note vocale.')
+        return
+      }
+
+      await Audio.setAudioModeAsync({
+        allowsRecordingIOS: true,
+        playsInSilentModeIOS: true,
+      })
+
+      const { recording: newRecording } = await Audio.Recording.createAsync(
+        Audio.RecordingOptionsPresets.HIGH_QUALITY
+      )
+      setRecording(newRecording)
+      setRecordingSeconds(0)
+      timerRef.current = setInterval(() => {
+        setRecordingSeconds((s) => s + 1)
+      }, 1000)
+    } catch {
+      Alert.alert('Erreur', 'Impossible de démarrer l’enregistrement.')
+    }
+  }
+
+  const handlePlayAudio = async (msg: ChatMessage) => {
+    if (!msg.media_url) return
+    try {
+      if (soundRef.current) {
+        await soundRef.current.unloadAsync()
+        soundRef.current = null
+      }
+
+      if (playingId === msg.id) {
+        setPlayingId(null)
+        return
+      }
+
+      await Audio.setAudioModeAsync({
+        allowsRecordingIOS: false,
+        playsInSilentModeIOS: true,
+      })
+
+      const { sound } = await Audio.Sound.createAsync({ uri: msg.media_url }, { shouldPlay: true })
+      soundRef.current = sound
+      setPlayingId(msg.id)
+
+      sound.setOnPlaybackStatusUpdate((status) => {
+        if (status.isLoaded && status.didJustFinish) {
+          setPlayingId(null)
+        }
+      })
+    } catch {
+      setPlayingId(null)
+      Alert.alert('Erreur', 'Lecture audio impossible.')
+    }
+  }
+
+  const formatDuration = (sec?: number | null) => {
+    const s = Math.max(0, sec ?? 0)
+    const m = Math.floor(s / 60)
+    const r = s % 60
+    return `${m}:${r.toString().padStart(2, '0')}`
+  }
+
+  if (loading) {
     return (
-      <View style={[styles.bubbleRow, isMine ? styles.bubbleRowMine : styles.bubbleRowOther]}>
-        <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleOther]}>
-          <Text style={styles.bubbleText}>{item.content}</Text>
-          {isMine && (
-            <View style={styles.readRow}>
-              <Ionicons
-                name={item.is_read ? 'checkmark-done' : 'checkmark'}
-                size={14}
-                color={item.is_read ? '#60A5FA' : '#CBD5E1'}
-              />
-            </View>
-          )}
-        </View>
+      <View style={styles.center}>
+        <ActivityIndicator size="large" color="#2563EB" />
       </View>
-    );
-  };
+    )
+  }
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor="#070E26" />
-
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      keyboardVerticalOffset={90}
+    >
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
-        </TouchableOpacity>
-
-        <View style={styles.headerInfo}>
-          <View style={styles.nameRow}>
-            <Text style={styles.headerTitle} numberOfLines={1}>
-              {contactName}
-            </Text>
-            {isVerified && (
-              <Ionicons name="checkmark-circle" size={16} color="#3B82F6" style={{ marginLeft: 5 }} />
-            )}
-          </View>
-          {otherTyping && <Text style={styles.typingText}>En train d’écrire...</Text>}
+        <Text style={styles.headerName}>{otherName || 'Discussion'}</Text>
+        <View style={styles.headerStatusRow}>
+          <View style={[styles.dot, otherOnline ? styles.online : styles.offline]} />
+          <Text style={styles.headerStatus}>
+            {otherTyping ? 'Écrit...' : otherOnline ? 'En ligne' : 'Hors ligne'}
+          </Text>
         </View>
-
-        <View style={{ width: 38 }} />
       </View>
 
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        {loading ? (
-          <View style={styles.center}>
-            <ActivityIndicator size="large" color="#3B82F6" />
+      <FlatList
+        ref={listRef}
+        data={messages}
+        keyExtractor={(item) => item.id}
+        contentContainerStyle={styles.listContent}
+        renderItem={({ item }) => {
+          const isMe = item.sender_id === myUserId
+          return (
+            <View style={[styles.bubble, isMe ? styles.myBubble : styles.theirBubble]}>
+              {item.message_type === 'image' && item.media_url ? (
+                <Image source={{ uri: item.media_url }} style={styles.imageMsg} resizeMode="cover" />
+              ) : item.message_type === 'audio' && item.media_url ? (
+                <TouchableOpacity style={styles.audioRow} onPress={() => handlePlayAudio(item)}>
+                  <Text style={[styles.audioIcon, isMe ? styles.myText : styles.theirText]}>
+                    {playingId === item.id ? '⏸' : '▶'}
+                  </Text>
+                  <Text style={[styles.audioLabel, isMe ? styles.myText : styles.theirText]}>
+                    Note vocale · {formatDuration(item.media_duration)}
+                  </Text>
+                </TouchableOpacity>
+              ) : (
+                <Text style={isMe ? styles.myText : styles.theirText}>{item.content}</Text>
+              )}
+            </View>
+          )
+        }}
+      />
+
+      <View style={styles.inputBar}>
+        <TouchableOpacity style={styles.iconBtn} onPress={handlePickImage} disabled={sending || Boolean(recording)}>
+          <Text style={styles.iconText}>📷</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.iconBtn, recording ? styles.recordingBtn : null]}
+          onPress={handleToggleRecording}
+          disabled={sending}
+        >
+          <Text style={styles.iconText}>{recording ? '⏹' : '🎤'}</Text>
+        </TouchableOpacity>
+
+        {recording ? (
+          <View style={styles.recordingIndicator}>
+            <Text style={styles.recordingText}>Enregistrement... {formatDuration(recordingSeconds)}</Text>
           </View>
         ) : (
-          <FlatList
-            ref={flatListRef}
-            data={messages}
-            keyExtractor={(item) => item.id}
-            renderItem={renderMessage}
-            contentContainerStyle={styles.messagesList}
-            onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: true })}
+          <TextInput
+            style={styles.textInput}
+            placeholder="Message..."
+            value={input}
+            onChangeText={handleTextChange}
+            multiline
           />
         )}
 
-        <View style={styles.composer}>
-          <TextInput
-            style={styles.input}
-            placeholder="Écrire un message..."
-            placeholderTextColor="#64748B"
-            value={inputText}
-            onChangeText={handleInputChange}
-            multiline
-          />
-          <TouchableOpacity style={styles.sendBtn} onPress={handleSend}>
-            <Ionicons name="send" size={18} color="#FFFFFF" />
-          </TouchableOpacity>
-        </View>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
-  );
+        <TouchableOpacity
+          style={[styles.sendBtn, (!input.trim() || sending || Boolean(recording)) && styles.sendBtnDisabled]}
+          onPress={handleSendText}
+          disabled={!input.trim() || sending || Boolean(recording)}
+        >
+          <Text style={styles.sendText}>{sending ? '...' : 'Envoyer'}</Text>
+        </TouchableOpacity>
+      </View>
+    </KeyboardAvoidingView>
+  )
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: '#070E26',
-  },
+  container: { flex: 1, backgroundColor: '#F3F4F6' },
+  center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   header: {
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#E5E7EB',
+  },
+  headerName: { fontSize: 16, fontWeight: '700', color: '#111827' },
+  headerStatusRow: { flexDirection: 'row', alignItems: 'center', marginTop: 2 },
+  dot: { width: 8, height: 8, borderRadius: 4, marginRight: 6 },
+  online: { backgroundColor: '#22C55E' },
+  offline: { backgroundColor: '#9CA3AF' },
+  headerStatus: { fontSize: 12, color: '#6B7280' },
+  listContent: { padding: 12, gap: 8 },
+  bubble: { maxWidth: '78%', padding: 10, borderRadius: 14 },
+  myBubble: { alignSelf: 'flex-end', backgroundColor: '#2563EB' },
+  theirBubble: { alignSelf: 'flex-start', backgroundColor: '#FFFFFF' },
+  myText: { color: '#FFFFFF', fontSize: 15 },
+  theirText: { color: '#111827', fontSize: 15 },
+  imageMsg: { width: 220, height: 220, borderRadius: 10 },
+  audioRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4, paddingHorizontal: 4 },
+  audioIcon: { fontSize: 16, fontWeight: '700' },
+  audioLabel: { fontSize: 14 },
+  inputBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    backgroundColor: '#0D1B4B',
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(59, 130, 246, 0.25)',
+    padding: 8,
+    backgroundColor: '#FFFFFF',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: '#E5E7EB',
+    gap: 6,
   },
-  backBtn: {
+  iconBtn: {
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    alignItems: 'center',
+    backgroundColor: '#F3F4F6',
     justifyContent: 'center',
-  },
-  headerInfo: {
-    flex: 1,
-    alignItems: 'center',
-    paddingHorizontal: 8,
-  },
-  nameRow: {
-    flexDirection: 'row',
     alignItems: 'center',
   },
-  headerTitle: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '800',
-  },
-  typingText: {
-    color: '#10B981',
-    fontSize: 12,
-    fontWeight: '600',
-    marginTop: 2,
-  },
-  center: {
+  recordingBtn: { backgroundColor: '#FEE2E2' },
+  iconText: { fontSize: 18 },
+  textInput: {
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  messagesList: {
-    padding: 16,
-    paddingBottom: 24,
-  },
-  bubbleRow: {
-    marginBottom: 10,
-    flexDirection: 'row',
-  },
-  bubbleRowMine: {
-    justifyContent: 'flex-end',
-  },
-  bubbleRowOther: {
-    justifyContent: 'flex-start',
-  },
-  bubble: {
-    maxWidth: '78%',
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 16,
-  },
-  bubbleMine: {
-    backgroundColor: '#2563EB',
-    borderBottomRightRadius: 4,
-  },
-  bubbleOther: {
-    backgroundColor: '#0D1B4B',
-    borderWidth: 1,
-    borderColor: 'rgba(59, 130, 246, 0.25)',
-    borderBottomLeftRadius: 4,
-  },
-  bubbleText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  readRow: {
-    alignItems: 'flex-end',
-    marginTop: 2,
-  },
-  composer: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: 8,
-    padding: 12,
-    backgroundColor: '#0D1B4B',
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(59, 130, 246, 0.25)',
-  },
-  input: {
-    flex: 1,
-    backgroundColor: '#070E26',
-    borderWidth: 1,
-    borderColor: 'rgba(148, 163, 184, 0.25)',
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    color: '#FFFFFF',
-    fontSize: 14,
     maxHeight: 100,
+    backgroundColor: '#F3F4F6',
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    fontSize: 15,
+    color: '#111827',
   },
+  recordingIndicator: { flex: 1, paddingHorizontal: 12 },
+  recordingText: { color: '#DC2626', fontWeight: '600' },
   sendBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    backgroundColor: '#3B82F6',
-    alignItems: 'center',
-    justifyContent: 'center',
+    backgroundColor: '#2563EB',
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 18,
   },
-});
+  sendBtnDisabled: { opacity: 0.5 },
+  sendText: { color: '#FFFFFF', fontWeight: '600', fontSize: 14 },
+})
