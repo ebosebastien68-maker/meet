@@ -1,291 +1,448 @@
-// app/conversations.tsx
-import React, { useCallback, useEffect, useState } from 'react'
+// app/conversations.tsx (Icône Amis — Liste des conversations temps réel)
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
-  ActivityIndicator,
-  FlatList,
-  Image,
-  RefreshControl,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
-} from 'react-native'
-import { useRouter } from 'expo-router'
-import { supabase } from '../src/lib/supabase'
-import { connectSocket, getSocket } from '../src/lib/socket'
+  FlatList,
+  TouchableOpacity,
+  ActivityIndicator,
+  SafeAreaView,
+  StatusBar,
+  Image,
+  RefreshControl,
+} from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Ionicons } from '@expo/vector-icons';
+import { useRouter, useFocusEffect } from 'expo-router';
+import { io, Socket } from 'socket.io-client';
+import { API_BASE_URL } from '../lib/api';
 
-const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || 'https://backhend-new-relation.onrender.com'
+const SESSION_STORAGE_KEY = '@new_relation_user_session';
 
 interface ConversationItem {
-  id: string
-  user1_id: string
-  user2_id: string
-  other_user_id: string
-  other_user_online?: boolean
-  updated_at: string
-  last_message?: {
-    content?: string
-    message_type?: 'text' | 'image' | 'audio'
-    created_at?: string
-  } | null
-  other_profile?: {
-    id: string
-    full_name: string
-    avatar_url?: string | null
-    is_verified?: boolean
-  } | null
+  id: string;
+  last_message_at: string;
+  unread_count: number;
+  other_user_id?: string;
+  other_user_online?: boolean;
+  contact: {
+    id: string;
+    full_name: string;
+    avatar_url: string | null;
+    is_verified: boolean;
+    is_online: boolean;
+  } | null;
+  last_message: {
+    id: string;
+    message_type?: 'text' | 'image' | 'audio';
+    type?: 'text' | 'image' | 'audio';
+    content: string;
+    sender_id: string;
+    is_read?: boolean;
+    created_at: string;
+  } | null;
 }
 
 export default function ConversationsScreen() {
-  const router = useRouter()
-  const [conversations, setConversations] = useState<ConversationItem[]>([])
-  const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
-  const [onlineIds, setOnlineIds] = useState<Set<string>>(new Set())
+  const router = useRouter();
+  const socketRef = useRef<Socket | null>(null);
 
-  const loadConversations = useCallback(async () => {
+  const [conversations, setConversations] = useState<ConversationItem[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
+
+  const loadConversations = useCallback(async (isRefresh = false) => {
+    if (isRefresh) setRefreshing(true);
+    else setLoading(true);
+
     try {
-      const { data: sessionData } = await supabase.auth.getSession()
-      const token = sessionData?.session?.access_token
-      if (!token) {
-        setConversations([])
-        return
+      const stored = await AsyncStorage.getItem(SESSION_STORAGE_KEY);
+      if (!stored) {
+        router.replace('/');
+        return;
+      }
+      const session = JSON.parse(stored);
+      if (!session?.access_token) {
+        router.replace('/');
+        return;
       }
 
-      const res = await fetch(`${BACKEND_URL}/chat`, {
+      const res = await fetch(`${API_BASE_URL}/chat`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
+          Authorization: `Bearer ${session.access_token}`,
         },
         body: JSON.stringify({ action: 'list_conversations' }),
-      })
+      });
 
-      if (!res.ok) return
-      const json = await res.json()
-      const rows: ConversationItem[] = json.conversations ?? []
-
-      const otherIds = Array.from(new Set(rows.map((r) => r.other_user_id).filter(Boolean)))
-      let profilesMap: Record<string, any> = {}
-
-      if (otherIds.length > 0) {
-        const { data: profiles } = await supabase
-          .from('profiles')
-          .select('id, full_name, avatar_url, is_verified')
-          .in('id', otherIds)
-
-        for (const p of profiles ?? []) {
-          profilesMap[p.id] = p
-        }
+      const json = await res.json();
+      if (res.ok) {
+        setConversations(json.conversations ?? []);
       }
-
-      const initialOnline = new Set<string>()
-      const enriched = rows.map((r) => {
-        if (r.other_user_online) initialOnline.add(r.other_user_id)
-        return {
-          ...r,
-          other_profile: profilesMap[r.other_user_id] ?? null,
-        }
-      })
-
-      setOnlineIds((prev) => new Set([...prev, ...initialOnline]))
-      setConversations(enriched)
     } finally {
-      setLoading(false)
-      setRefreshing(false)
+      setLoading(false);
+      setRefreshing(false);
     }
-  }, [])
+  }, [router]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadConversations();
+    }, [loadConversations])
+  );
 
   useEffect(() => {
-    let mounted = true
-    let cleanup: (() => void) | undefined
+    let active = true;
+    const initSocket = async () => {
+      const stored = await AsyncStorage.getItem(SESSION_STORAGE_KEY);
+      if (!stored || !active) return;
+      const session = JSON.parse(stored);
+      if (!session?.access_token) return;
 
-    ;(async () => {
-      await loadConversations()
+      const socket = io(API_BASE_URL, {
+        auth: { token: session.access_token },
+        transports: ['websocket', 'polling'],
+      });
+      socketRef.current = socket;
 
-      const { data: sessionData } = await supabase.auth.getSession()
-      const token = sessionData?.session?.access_token
-      if (!token || !mounted) return
+      socket.on('presence:list', (payload: { online_user_ids?: string[] }) => {
+        if (!Array.isArray(payload?.online_user_ids)) return;
+        const onlineSet = new Set(payload.online_user_ids);
+        setConversations((prev) =>
+          prev.map((conv) => {
+            const targetId = conv.contact?.id || conv.other_user_id;
+            if (!targetId) return conv;
+            const isOnline = onlineSet.has(targetId);
+            return {
+              ...conv,
+              other_user_online: isOnline,
+              contact: conv.contact ? { ...conv.contact, is_online: isOnline } : null,
+            };
+          })
+        );
+      });
 
-      const socket = connectSocket(token)
+      socket.on(
+        'presence:update',
+        (payload: { user_id?: string; is_online?: boolean }) => {
+          if (!payload?.user_id) return;
+          const isOnline = Boolean(payload.is_online);
+          setConversations((prev) =>
+            prev.map((conv) => {
+              const targetId = conv.contact?.id || conv.other_user_id;
+              if (targetId !== payload.user_id) return conv;
+              return {
+                ...conv,
+                other_user_online: isOnline,
+                contact: conv.contact ? { ...conv.contact, is_online: isOnline } : null,
+              };
+            })
+          );
+        }
+      );
 
-      const onPresenceList = (payload: { online_user_ids?: string[] }) => {
-        if (!Array.isArray(payload?.online_user_ids)) return
-        setOnlineIds(new Set(payload.online_user_ids))
-      }
+      socket.on(
+        'conversation:updated',
+        (payload: { conversation_id?: string; last_message?: ConversationItem['last_message'] }) => {
+          if (!payload?.conversation_id) return;
+          setConversations((prev) => {
+            const exists = prev.some((c) => c.id === payload.conversation_id);
+            if (!exists) {
+              loadConversations(true);
+              return prev;
+            }
+            const updated = prev.map((c) =>
+              c.id === payload.conversation_id
+                ? {
+                    ...c,
+                    last_message: payload.last_message ?? c.last_message,
+                    last_message_at: payload.last_message?.created_at ?? new Date().toISOString(),
+                    unread_count: (c.unread_count ?? 0) + 1,
+                  }
+                : c
+            );
+            return updated.sort(
+              (a, b) =>
+                new Date(b.last_message_at).getTime() - new Date(a.last_message_at).getTime()
+            );
+          });
+        }
+      );
 
-      const onPresenceUpdate = (payload: { user_id: string; is_online: boolean }) => {
-        setOnlineIds((prev) => {
-          const next = new Set(prev)
-          if (payload.is_online) next.add(payload.user_id)
-          else next.delete(payload.user_id)
-          return next
-        })
-      }
-
-      const onConversationUpdated = (payload: { conversation_id: string; last_message: any }) => {
+      socket.on('message:new', (msg: any) => {
+        if (!msg?.conversation_id) return;
         setConversations((prev) => {
-          const exists = prev.some((c) => c.id === payload.conversation_id)
+          const exists = prev.some((c) => c.id === msg.conversation_id);
           if (!exists) {
-            loadConversations()
-            return prev
+            loadConversations(true);
+            return prev;
           }
           const updated = prev.map((c) =>
-            c.id === payload.conversation_id
+            c.id === msg.conversation_id
               ? {
                   ...c,
-                  last_message: payload.last_message,
-                  updated_at: payload.last_message?.created_at || new Date().toISOString(),
+                  last_message: msg,
+                  last_message_at: msg.created_at ?? new Date().toISOString(),
                 }
               : c
-          )
+          );
           return updated.sort(
-            (a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
-          )
-        })
-      }
+            (a, b) =>
+              new Date(b.last_message_at).getTime() - new Date(a.last_message_at).getTime()
+          );
+        });
+      });
 
-      const onNewMessage = (message: any) => {
-        onConversationUpdated({
-          conversation_id: message.conversation_id,
-          last_message: message,
-        })
-      }
+      socket.on('unread_updated', () => {
+        loadConversations(true);
+      });
+    };
 
-      socket.on('presence:list', onPresenceList)
-      socket.on('presence:update', onPresenceUpdate)
-      socket.on('conversation:updated', onConversationUpdated)
-      socket.on('message:new', onNewMessage)
-
-      cleanup = () => {
-        const s = getSocket()
-        s?.off('presence:list', onPresenceList)
-        s?.off('presence:update', onPresenceUpdate)
-        s?.off('conversation:updated', onConversationUpdated)
-        s?.off('message:new', onNewMessage)
-      }
-    })()
-
+    initSocket();
     return () => {
-      mounted = false
-      cleanup?.()
-    }
-  }, [loadConversations])
+      active = false;
+      socketRef.current?.disconnect();
+      socketRef.current = null;
+    };
+  }, [loadConversations]);
 
   const formatPreview = (item: ConversationItem) => {
-    if (!item.last_message) return 'Démarrer la discussion'
-    if (item.last_message.message_type === 'image') return 'Photo'
-    if (item.last_message.message_type === 'audio') return 'Note vocale'
-    return item.last_message.content || ''
-  }
+    if (!item.last_message) return 'Démarrer la discussion';
+    const msgType = item.last_message.message_type || item.last_message.type || 'text';
+    if (msgType === 'image') return 'Photo envoyée';
+    if (msgType === 'audio') return 'Note vocale';
+    return item.last_message.content;
+  };
 
-  if (loading) {
+  const renderItem = ({ item }: { item: ConversationItem }) => {
+    const contact = item.contact;
+    if (!contact) return null;
+
+    const isOnline = Boolean(contact.is_online || item.other_user_online);
+    const initials = contact.full_name
+      .split(' ')
+      .map((p) => p[0])
+      .join('')
+      .slice(0, 2)
+      .toUpperCase();
+
     return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" color="#2563EB" />
-      </View>
-    )
-  }
+      <TouchableOpacity
+        style={styles.convCard}
+        activeOpacity={0.85}
+        onPress={() =>
+          router.push({
+            pathname: '/chat/[id]',
+            params: {
+              id: contact.id,
+              conversationId: item.id,
+              name: contact.full_name,
+              verified: contact.is_verified ? '1' : '0',
+            },
+          })
+        }
+      >
+        <View style={styles.avatarWrap}>
+          {contact.avatar_url ? (
+            <Image source={{ uri: contact.avatar_url }} style={styles.avatarImg} />
+          ) : (
+            <Text style={styles.avatarText}>{initials || 'U'}</Text>
+          )}
+          {isOnline && <View style={styles.onlineDot} />}
+        </View>
+
+        <View style={styles.convBody}>
+          <View style={styles.nameRow}>
+            <Text style={styles.nameText} numberOfLines={1}>
+              {contact.full_name}
+            </Text>
+            {contact.is_verified && (
+              <Ionicons
+                name="checkmark-circle"
+                size={16}
+                color="#3B82F6"
+                style={{ marginLeft: 5 }}
+              />
+            )}
+          </View>
+          <Text style={styles.previewText} numberOfLines={1}>
+            {formatPreview(item)}
+          </Text>
+        </View>
+
+        {item.unread_count > 0 && (
+          <View style={styles.unreadBadge}>
+            <Text style={styles.unreadText}>
+              {item.unread_count > 99 ? '99+' : item.unread_count}
+            </Text>
+          </View>
+        )}
+      </TouchableOpacity>
+    );
+  };
 
   return (
-    <View style={styles.container}>
-      <FlatList
-        data={conversations}
-        keyExtractor={(item) => item.id}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => {
-              setRefreshing(true)
-              loadConversations()
-            }}
-          />
-        }
-        ListEmptyComponent={
-          <View style={styles.center}>
-            <Text style={styles.emptyText}>Aucune conversation pour le moment.</Text>
-          </View>
-        }
-        renderItem={({ item }) => {
-          const isOnline = onlineIds.has(item.other_user_id)
-          const name = item.other_profile?.full_name || 'Utilisateur'
-          const avatar = item.other_profile?.avatar_url
+    <SafeAreaView style={styles.safeArea}>
+      <StatusBar barStyle="light-content" backgroundColor="#070E26" />
 
-          return (
-            <TouchableOpacity
-              style={styles.row}
-              onPress={() =>
-                router.push({
-                  pathname: '/chat/[id]',
-                  params: {
-                    id: item.id,
-                    otherUserId: item.other_user_id,
-                    otherName: name,
-                  },
-                })
-              }
-            >
-              <View style={styles.avatarWrap}>
-                {avatar ? (
-                  <Image source={{ uri: avatar }} style={styles.avatar} />
-                ) : (
-                  <View style={[styles.avatar, styles.avatarFallback]}>
-                    <Text style={styles.avatarInitial}>{name.charAt(0).toUpperCase()}</Text>
-                  </View>
-                )}
-                <View style={[styles.statusDot, isOnline ? styles.online : styles.offline]} />
-              </View>
+      <View style={styles.header}>
+        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
+          <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
+        </TouchableOpacity>
+        <Text style={styles.headerTitle}>Amis & Conversations</Text>
+        <View style={{ width: 38 }} />
+      </View>
 
-              <View style={styles.content}>
-                <View style={styles.topLine}>
-                  <Text style={styles.name} numberOfLines={1}>
-                    {name}
-                  </Text>
-                  <Text style={styles.statusText}>{isOnline ? 'En ligne' : 'Hors ligne'}</Text>
-                </View>
-                <Text style={styles.preview} numberOfLines={1}>
-                  {formatPreview(item)}
-                </Text>
-              </View>
-            </TouchableOpacity>
-          )
-        }}
-      />
-    </View>
-  )
+      {loading ? (
+        <View style={styles.center}>
+          <ActivityIndicator size="large" color="#3B82F6" />
+        </View>
+      ) : (
+        <FlatList
+          data={conversations}
+          keyExtractor={(item) => item.id}
+          renderItem={renderItem}
+          contentContainerStyle={styles.list}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => loadConversations(true)}
+              tintColor="#3B82F6"
+            />
+          }
+          ListEmptyComponent={
+            <View style={styles.center}>
+              <Ionicons name="chatbubbles-outline" size={44} color="#64748B" />
+              <Text style={styles.emptyText}>
+                Aucune conversation pour le moment.
+              </Text>
+            </View>
+          }
+        />
+      )}
+    </SafeAreaView>
+  );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#FFFFFF' },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24 },
-  emptyText: { color: '#6B7280', fontSize: 15 },
-  row: {
+  safeArea: {
+    flex: 1,
+    backgroundColor: '#070E26',
+  },
+  header: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#E5E7EB',
+    paddingVertical: 14,
+    backgroundColor: '#0D1B4B',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(59, 130, 246, 0.25)',
   },
-  avatarWrap: { position: 'relative', marginRight: 12 },
-  avatar: { width: 48, height: 48, borderRadius: 24 },
-  avatarFallback: { backgroundColor: '#E5E7EB', justifyContent: 'center', alignItems: 'center' },
-  avatarInitial: { fontSize: 18, fontWeight: '600', color: '#374151' },
-  statusDot: {
+  backBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: {
+    color: '#FFFFFF',
+    fontSize: 17,
+    fontWeight: '800',
+  },
+  list: {
+    padding: 16,
+    maxWidth: 720,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  convCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#0D1B4B',
+    padding: 14,
+    borderRadius: 14,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(59, 130, 246, 0.22)',
+  },
+  avatarWrap: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: 'rgba(59, 130, 246, 0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+    position: 'relative',
+  },
+  avatarImg: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+  },
+  avatarText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  onlineDot: {
     position: 'absolute',
-    right: 0,
-    bottom: 0,
-    width: 13,
-    height: 13,
-    borderRadius: 7,
+    bottom: 1,
+    right: 1,
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: '#10B981',
     borderWidth: 2,
-    borderColor: '#FFFFFF',
+    borderColor: '#0D1B4B',
   },
-  online: { backgroundColor: '#22C55E' },
-  offline: { backgroundColor: '#9CA3AF' },
-  content: { flex: 1 },
-  topLine: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  name: { fontSize: 16, fontWeight: '600', color: '#111827', flex: 1, marginRight: 8 },
-  statusText: { fontSize: 12, color: '#6B7280' },
-  preview: { fontSize: 14, color: '#6B7280', marginTop: 2 },
-})
+  convBody: {
+    flex: 1,
+  },
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  nameText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
+  previewText: {
+    color: '#94A3B8',
+    fontSize: 13,
+    marginTop: 3,
+  },
+  unreadBadge: {
+    minWidth: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#EF4444',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+    marginLeft: 8,
+  },
+  unreadText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  center: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 60,
+  },
+  emptyText: {
+    color: '#94A3B8',
+    fontSize: 14,
+    marginTop: 12,
+  },
+});
