@@ -14,16 +14,19 @@ import {
   Platform,
   Image,
   Alert,
+  Modal,
+  Pressable,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { io, Socket } from 'socket.io-client';
 import * as ImagePicker from 'expo-image-picker';
-import { Audio } from 'expo-av';
+import { Audio, AVPlaybackStatus } from 'expo-av';
 import { API_BASE_URL } from '../../lib/api';
 
 const SESSION_STORAGE_KEY = '@new_relation_user_session';
+const SKIP_STEP_MS = 5000;
 
 interface ChatMessage {
   id: string;
@@ -53,8 +56,10 @@ export default function ChatRoomScreen() {
   const flatListRef = useRef<FlatList<ChatMessage> | null>(null);
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const recordingRef = useRef<Audio.Recording | null>(null);
-  const soundRef = useRef<Audio.Sound | null>(null);
   const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const msgSoundRef = useRef<Audio.Sound | null>(null);
+  const draftSoundRef = useRef<Audio.Sound | null>(null);
 
   const [token, setToken] = useState<string>('');
   const [myUserId, setMyUserId] = useState<string>('');
@@ -63,12 +68,29 @@ export default function ChatRoomScreen() {
   const [inputText, setInputText] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
   const [sending, setSending] = useState<boolean>(false);
+
   const [isOtherOnline, setIsOtherOnline] = useState<boolean>(false);
   const [otherTyping, setOtherTyping] = useState<boolean>(false);
+  const [otherRecording, setOtherRecording] = useState<boolean>(false);
 
   const [isRecording, setIsRecording] = useState<boolean>(false);
   const [recordSeconds, setRecordSeconds] = useState<number>(0);
-  const [playingId, setPlayingId] = useState<string | null>(null);
+
+  // Brouillon audio (avant envoi)
+  const [draftAudioUri, setDraftAudioUri] = useState<string | null>(null);
+  const [draftAudioDuration, setDraftAudioDuration] = useState<number>(0);
+  const [draftPlaying, setDraftPlaying] = useState<boolean>(false);
+  const [draftPositionMs, setDraftPositionMs] = useState<number>(0);
+  const [draftDurationMs, setDraftDurationMs] = useState<number>(0);
+
+  // Lecteur audio des messages
+  const [playingMsgId, setPlayingMsgId] = useState<string | null>(null);
+  const [msgIsPlaying, setMsgIsPlaying] = useState<boolean>(false);
+  const [msgPositionMs, setMsgPositionMs] = useState<number>(0);
+  const [msgDurationMs, setMsgDurationMs] = useState<number>(0);
+
+  // Zoom image (plein écran)
+  const [expandedImageUrl, setExpandedImageUrl] = useState<string | null>(null);
 
   const setupChat = useCallback(async () => {
     try {
@@ -162,6 +184,12 @@ export default function ChatRoomScreen() {
           setOtherTyping(Boolean(payload.is_typing));
         }
       });
+
+      socket.on('recording', (payload: { conversation_id?: string; user_id?: string; is_recording?: boolean }) => {
+        if (payload?.conversation_id === activeConvId && payload?.user_id !== uid) {
+          setOtherRecording(Boolean(payload.is_recording));
+        }
+      });
     } finally {
       setLoading(false);
     }
@@ -172,16 +200,37 @@ export default function ChatRoomScreen() {
     return () => {
       if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
       if (recordTimerRef.current) clearInterval(recordTimerRef.current);
-      if (soundRef.current) {
-        soundRef.current.unloadAsync().catch(() => {});
-      }
+      if (msgSoundRef.current) msgSoundRef.current.unloadAsync().catch(() => {});
+      if (draftSoundRef.current) draftSoundRef.current.unloadAsync().catch(() => {});
       if (conversationId) {
+        socketRef.current?.emit('recording', { conversation_id: conversationId, is_recording: false });
         socketRef.current?.emit('conversation:leave', conversationId);
       }
       socketRef.current?.disconnect();
       socketRef.current = null;
     };
   }, [setupChat]);
+
+  const stopMsgSound = async () => {
+    if (msgSoundRef.current) {
+      await msgSoundRef.current.unloadAsync().catch(() => {});
+      msgSoundRef.current = null;
+    }
+    setPlayingMsgId(null);
+    setMsgIsPlaying(false);
+    setMsgPositionMs(0);
+    setMsgDurationMs(0);
+  };
+
+  const stopDraftSound = async () => {
+    if (draftSoundRef.current) {
+      await draftSoundRef.current.unloadAsync().catch(() => {});
+      draftSoundRef.current = null;
+    }
+    setDraftPlaying(false);
+    setDraftPositionMs(0);
+    setDraftDurationMs(0);
+  };
 
   const uploadMediaViaSignedUrl = async (
     uri: string,
@@ -212,9 +261,7 @@ export default function ChatRoomScreen() {
 
       const putRes = await fetch(signJson.signed_url, {
         method: 'PUT',
-        headers: {
-          'Content-Type': mimeType,
-        },
+        headers: { 'Content-Type': mimeType },
         body: blob,
       });
 
@@ -288,7 +335,7 @@ export default function ChatRoomScreen() {
     }
 
     const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      mediaTypes: ['images'],
       quality: 0.75,
     });
 
@@ -316,6 +363,7 @@ export default function ChatRoomScreen() {
     if (isRecording) {
       try {
         setIsRecording(false);
+        socketRef.current?.emit('recording', { conversation_id: conversationId, is_recording: false });
         if (recordTimerRef.current) {
           clearInterval(recordTimerRef.current);
           recordTimerRef.current = null;
@@ -330,25 +378,17 @@ export default function ChatRoomScreen() {
         setRecordSeconds(0);
 
         if (uri) {
-          setSending(true);
-          const uploaded = await uploadMediaViaSignedUrl(uri, 'audio/m4a', 'm4a');
-          if (uploaded) {
-            await sendMessageToApi({
-              message_type: 'audio',
-              content: 'Note vocale',
-              media_path: uploaded.path,
-              media_url: uploaded.public_url,
-              media_duration: duration,
-            });
-          } else {
-            setSending(false);
-            Alert.alert('Erreur', 'Impossible d’envoyer la note vocale.');
-          }
+          await stopMsgSound();
+          await stopDraftSound();
+          setDraftAudioUri(uri);
+          setDraftAudioDuration(duration);
+          setDraftDurationMs(duration * 1000);
+          setDraftPositionMs(0);
         }
       } catch {
         setIsRecording(false);
         setRecordSeconds(0);
-        setSending(false);
+        socketRef.current?.emit('recording', { conversation_id: conversationId, is_recording: false });
       }
       return;
     }
@@ -359,6 +399,10 @@ export default function ChatRoomScreen() {
         Alert.alert('Permission requise', 'Autorisez le micro pour enregistrer une note vocale.');
         return;
       }
+
+      await stopMsgSound();
+      await stopDraftSound();
+      setDraftAudioUri(null);
 
       await Audio.setAudioModeAsync({
         allowsRecordingIOS: true,
@@ -371,58 +415,155 @@ export default function ChatRoomScreen() {
       recordingRef.current = recording;
       setIsRecording(true);
       setRecordSeconds(0);
+      socketRef.current?.emit('recording', { conversation_id: conversationId, is_recording: true });
 
       recordTimerRef.current = setInterval(() => {
         setRecordSeconds((s) => s + 1);
       }, 1000);
     } catch {
+      socketRef.current?.emit('recording', { conversation_id: conversationId, is_recording: false });
       Alert.alert('Erreur', 'Impossible de démarrer l’enregistrement.');
     }
   };
 
-  const handlePlayAudio = async (item: ChatMessage) => {
-    if (!item.media_url) return;
+  const handleToggleDraftPlay = async () => {
+    if (!draftAudioUri) return;
     try {
-      if (playingId === item.id && soundRef.current) {
-        await soundRef.current.stopAsync();
-        await soundRef.current.unloadAsync();
-        soundRef.current = null;
-        setPlayingId(null);
+      await stopMsgSound();
+      await Audio.setAudioModeAsync({ allowsRecordingIOS: false, playsInSilentModeIOS: true });
+
+      if (!draftSoundRef.current) {
+        const { sound } = await Audio.Sound.createAsync(
+          { uri: draftAudioUri },
+          { shouldPlay: true },
+          (status: AVPlaybackStatus) => {
+            if (!status.isLoaded) return;
+            setDraftPositionMs(status.positionMillis ?? 0);
+            if (status.durationMillis) setDraftDurationMs(status.durationMillis);
+            setDraftPlaying(status.isPlaying);
+            if (status.didJustFinish) {
+              setDraftPlaying(false);
+              setDraftPositionMs(0);
+              sound.setPositionAsync(0).catch(() => {});
+            }
+          }
+        );
+        draftSoundRef.current = sound;
         return;
       }
 
-      if (soundRef.current) {
-        await soundRef.current.stopAsync();
-        await soundRef.current.unloadAsync();
-        soundRef.current = null;
+      const status = await draftSoundRef.current.getStatusAsync();
+      if (status.isLoaded && status.isPlaying) {
+        await draftSoundRef.current.pauseAsync();
+      } else if (status.isLoaded) {
+        await draftSoundRef.current.playAsync();
       }
-
-      await Audio.setAudioModeAsync({
-        allowsRecordingIOS: false,
-        playsInSilentModeIOS: true,
-      });
-
-      const { sound } = await Audio.Sound.createAsync(
-        { uri: item.media_url },
-        { shouldPlay: true }
-      );
-      soundRef.current = sound;
-      setPlayingId(item.id);
-
-      sound.setOnPlaybackStatusUpdate((status) => {
-        if (status.isLoaded && status.didJustFinish) {
-          setPlayingId(null);
-          sound.unloadAsync().catch(() => {});
-          soundRef.current = null;
-        }
-      });
     } catch {
-      setPlayingId(null);
+      setDraftPlaying(false);
     }
   };
 
-  const formatDuration = (sec: number | null) => {
-    const total = Math.max(0, Math.round(sec ?? 0));
+  const handleSeekDraft = async (deltaMs: number) => {
+    if (!draftSoundRef.current) return;
+    try {
+      const status = await draftSoundRef.current.getStatusAsync();
+      if (!status.isLoaded) return;
+      const total = status.durationMillis ?? draftDurationMs;
+      const nextPos = Math.max(0, Math.min(total, (status.positionMillis ?? 0) + deltaMs));
+      await draftSoundRef.current.setPositionAsync(nextPos);
+      setDraftPositionMs(nextPos);
+    } catch {
+      // Ignorer
+    }
+  };
+
+  const handleDiscardDraft = async () => {
+    await stopDraftSound();
+    setDraftAudioUri(null);
+    setDraftAudioDuration(0);
+  };
+
+  const handleSendDraftAudio = async () => {
+    if (!draftAudioUri || sending) return;
+    const uriToSend = draftAudioUri;
+    const durationToSend = draftDurationMs > 0 ? Math.round(draftDurationMs / 1000) : draftAudioDuration;
+
+    await stopDraftSound();
+    setSending(true);
+    const uploaded = await uploadMediaViaSignedUrl(uriToSend, 'audio/m4a', 'm4a');
+    if (uploaded) {
+      setDraftAudioUri(null);
+      setDraftAudioDuration(0);
+      await sendMessageToApi({
+        message_type: 'audio',
+        content: 'Note vocale',
+        media_path: uploaded.path,
+        media_url: uploaded.public_url,
+        media_duration: durationToSend,
+      });
+    } else {
+      setSending(false);
+      Alert.alert('Erreur', 'Impossible d’envoyer la note vocale.');
+    }
+  };
+
+  const handleToggleMsgAudio = async (item: ChatMessage) => {
+    if (!item.media_url) return;
+    try {
+      await stopDraftSound();
+      await Audio.setAudioModeAsync({ allowsRecordingIOS: false, playsInSilentModeIOS: true });
+
+      if (playingMsgId === item.id && msgSoundRef.current) {
+        const status = await msgSoundRef.current.getStatusAsync();
+        if (status.isLoaded && status.isPlaying) {
+          await msgSoundRef.current.pauseAsync();
+        } else if (status.isLoaded) {
+          await msgSoundRef.current.playAsync();
+        }
+        return;
+      }
+
+      await stopMsgSound();
+      setPlayingMsgId(item.id);
+      setMsgDurationMs((item.media_duration ?? 0) * 1000);
+
+      const { sound } = await Audio.Sound.createAsync(
+        { uri: item.media_url },
+        { shouldPlay: true },
+        (status: AVPlaybackStatus) => {
+          if (!status.isLoaded) return;
+          setMsgPositionMs(status.positionMillis ?? 0);
+          if (status.durationMillis) setMsgDurationMs(status.durationMillis);
+          setMsgIsPlaying(status.isPlaying);
+          if (status.didJustFinish) {
+            setMsgIsPlaying(false);
+            setMsgPositionMs(0);
+            sound.setPositionAsync(0).catch(() => {});
+          }
+        }
+      );
+      msgSoundRef.current = sound;
+    } catch {
+      await stopMsgSound();
+    }
+  };
+
+  const handleSeekMsgAudio = async (item: ChatMessage, deltaMs: number) => {
+    if (playingMsgId !== item.id || !msgSoundRef.current) return;
+    try {
+      const status = await msgSoundRef.current.getStatusAsync();
+      if (!status.isLoaded) return;
+      const total = status.durationMillis ?? msgDurationMs;
+      const nextPos = Math.max(0, Math.min(total, (status.positionMillis ?? 0) + deltaMs));
+      await msgSoundRef.current.setPositionAsync(nextPos);
+      setMsgPositionMs(nextPos);
+    } catch {
+      // Ignorer
+    }
+  };
+
+  const formatDurationMs = (ms: number) => {
+    const total = Math.max(0, Math.floor(ms / 1000));
     const m = Math.floor(total / 60);
     const s = total % 60;
     return `${m}:${s < 10 ? '0' : ''}${s}`;
@@ -430,25 +571,63 @@ export default function ChatRoomScreen() {
 
   const renderMessage = ({ item }: { item: ChatMessage }) => {
     const isMine = item.sender_id === myUserId;
-    const isAudioPlaying = playingId === item.id;
+    const isCurrentAudio = playingMsgId === item.id;
+    const totalMs = isCurrentAudio && msgDurationMs > 0 ? msgDurationMs : (item.media_duration ?? 0) * 1000;
+    const currentPosMs = isCurrentAudio ? msgPositionMs : 0;
+    const progressPct = totalMs > 0 ? Math.min(100, (currentPosMs / totalMs) * 100) : 0;
 
     return (
       <View style={[styles.bubbleRow, isMine ? styles.bubbleRowMine : styles.bubbleRowOther]}>
         <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleOther]}>
           {item.message_type === 'image' && item.media_url ? (
-            <Image source={{ uri: item.media_url }} style={styles.chatImage} resizeMode="cover" />
-          ) : item.message_type === 'audio' && item.media_url ? (
-            <TouchableOpacity style={styles.audioRow} onPress={() => handlePlayAudio(item)}>
-              <Ionicons
-                name={isAudioPlaying ? 'stop-circle' : 'play-circle'}
-                size={28}
-                color="#FFFFFF"
-              />
-              <View style={styles.audioMeta}>
-                <Text style={styles.audioTitle}>Note vocale</Text>
-                <Text style={styles.audioDuration}>{formatDuration(item.media_duration)}</Text>
-              </View>
+            <TouchableOpacity activeOpacity={0.9} onPress={() => setExpandedImageUrl(item.media_url)}>
+              <Image source={{ uri: item.media_url }} style={styles.chatImage} resizeMode="cover" />
             </TouchableOpacity>
+          ) : item.message_type === 'audio' && item.media_url ? (
+            <View style={styles.audioPlayerWrap}>
+              <View style={styles.audioControlsRow}>
+                <TouchableOpacity
+                  style={styles.audioSkipBtn}
+                  onPress={() => handleSeekMsgAudio(item, -SKIP_STEP_MS)}
+                  disabled={!isCurrentAudio}
+                >
+                  <Ionicons
+                    name="play-back"
+                    size={16}
+                    color={isCurrentAudio ? '#FFFFFF' : 'rgba(255,255,255,0.45)'}
+                  />
+                </TouchableOpacity>
+
+                <TouchableOpacity onPress={() => handleToggleMsgAudio(item)}>
+                  <Ionicons
+                    name={isCurrentAudio && msgIsPlaying ? 'pause-circle' : 'play-circle'}
+                    size={34}
+                    color="#FFFFFF"
+                  />
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.audioSkipBtn}
+                  onPress={() => handleSeekMsgAudio(item, SKIP_STEP_MS)}
+                  disabled={!isCurrentAudio}
+                >
+                  <Ionicons
+                    name="play-forward"
+                    size={16}
+                    color={isCurrentAudio ? '#FFFFFF' : 'rgba(255,255,255,0.45)'}
+                  />
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.progressTrack}>
+                <View style={[styles.progressFill, { width: `${progressPct}%` }]} />
+              </View>
+
+              <View style={styles.audioMetaRow}>
+                <Text style={styles.audioDuration}>{formatDurationMs(currentPosMs)}</Text>
+                <Text style={styles.audioDuration}>{formatDurationMs(totalMs)}</Text>
+              </View>
+            </View>
           ) : (
             <Text style={styles.bubbleText}>{item.content}</Text>
           )}
@@ -475,7 +654,9 @@ export default function ChatRoomScreen() {
               <Ionicons name="checkmark-circle" size={16} color="#3B82F6" style={{ marginLeft: 5 }} />
             )}
           </View>
-          {otherTyping ? (
+          {otherRecording ? (
+            <Text style={styles.recordingStatusText}>Enregistre une note vocale...</Text>
+          ) : otherTyping ? (
             <Text style={styles.typingText}>En train d’écrire...</Text>
           ) : (
             <View style={styles.statusRow}>
@@ -514,54 +695,131 @@ export default function ChatRoomScreen() {
           />
         )}
 
-        <View style={styles.composer}>
-          <TouchableOpacity style={styles.mediaBtn} onPress={handlePickImage} disabled={sending || isRecording}>
-            <Ionicons name="image-outline" size={22} color="#93C5FD" />
-          </TouchableOpacity>
+        {draftAudioUri ? (
+          <View style={styles.draftComposer}>
+            <TouchableOpacity style={styles.draftTrashBtn} onPress={handleDiscardDraft} disabled={sending}>
+              <Ionicons name="trash-outline" size={20} color="#FCA5A5" />
+            </TouchableOpacity>
 
-          <TouchableOpacity
-            style={[styles.mediaBtn, isRecording && styles.mediaBtnRecording]}
-            onPress={handleToggleRecording}
-            disabled={sending}
-          >
-            <Ionicons
-              name={isRecording ? 'stop' : 'mic-outline'}
-              size={22}
-              color={isRecording ? '#FFFFFF' : '#93C5FD'}
-            />
-          </TouchableOpacity>
+            <View style={styles.draftPlayerBox}>
+              <View style={styles.audioControlsRow}>
+                <TouchableOpacity style={styles.audioSkipBtn} onPress={() => handleSeekDraft(-SKIP_STEP_MS)}>
+                  <Ionicons name="play-back" size={16} color="#FFFFFF" />
+                </TouchableOpacity>
 
-          {isRecording ? (
-            <View style={styles.recordingBar}>
-              <View style={styles.recDot} />
-              <Text style={styles.recordingText}>
-                Enregistrement... {formatDuration(recordSeconds)}
-              </Text>
+                <TouchableOpacity onPress={handleToggleDraftPlay}>
+                  <Ionicons
+                    name={draftPlaying ? 'pause-circle' : 'play-circle'}
+                    size={32}
+                    color="#60A5FA"
+                  />
+                </TouchableOpacity>
+
+                <TouchableOpacity style={styles.audioSkipBtn} onPress={() => handleSeekDraft(SKIP_STEP_MS)}>
+                  <Ionicons name="play-forward" size={16} color="#FFFFFF" />
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.progressTrack}>
+                <View
+                  style={[
+                    styles.progressFill,
+                    {
+                      width: `${
+                        draftDurationMs > 0
+                          ? Math.min(100, (draftPositionMs / draftDurationMs) * 100)
+                          : 0
+                      }%`,
+                    },
+                  ]}
+                />
+              </View>
+
+              <View style={styles.audioMetaRow}>
+                <Text style={styles.audioDuration}>{formatDurationMs(draftPositionMs)}</Text>
+                <Text style={styles.audioDuration}>{formatDurationMs(draftDurationMs)}</Text>
+              </View>
             </View>
-          ) : (
-            <TextInput
-              style={styles.input}
-              placeholder="Écrire un message..."
-              placeholderTextColor="#64748B"
-              value={inputText}
-              onChangeText={handleInputChange}
-              multiline
+
+            <TouchableOpacity
+              style={[styles.sendBtn, sending && { opacity: 0.6 }]}
+              onPress={handleSendDraftAudio}
+              disabled={sending}
+            >
+              {sending ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <Ionicons name="send" size={18} color="#FFFFFF" />
+              )}
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <View style={styles.composer}>
+            <TouchableOpacity style={styles.mediaBtn} onPress={handlePickImage} disabled={sending || isRecording}>
+              <Ionicons name="image-outline" size={22} color="#93C5FD" />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.mediaBtn, isRecording && styles.mediaBtnRecording]}
+              onPress={handleToggleRecording}
+              disabled={sending}
+            >
+              <Ionicons
+                name={isRecording ? 'stop' : 'mic-outline'}
+                size={22}
+                color={isRecording ? '#FFFFFF' : '#93C5FD'}
+              />
+            </TouchableOpacity>
+
+            {isRecording ? (
+              <View style={styles.recordingBar}>
+                <View style={styles.recDot} />
+                <Text style={styles.recordingText}>
+                  Enregistrement... {formatDurationMs(recordSeconds * 1000)}
+                </Text>
+              </View>
+            ) : (
+              <TextInput
+                style={styles.input}
+                placeholder="Écrire un message..."
+                placeholderTextColor="#64748B"
+                value={inputText}
+                onChangeText={handleInputChange}
+                multiline
+              />
+            )}
+
+            <TouchableOpacity
+              style={[styles.sendBtn, (sending || isRecording) && { opacity: 0.6 }]}
+              onPress={handleSendText}
+              disabled={sending || isRecording}
+            >
+              {sending ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <Ionicons name="send" size={18} color="#FFFFFF" />
+              )}
+            </TouchableOpacity>
+          </View>
+        )}
+      </KeyboardAvoidingView>
+
+      <Modal
+        visible={Boolean(expandedImageUrl)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setExpandedImageUrl(null)}
+      >
+        <Pressable style={styles.modalOverlay} onPress={() => setExpandedImageUrl(null)}>
+          {expandedImageUrl && (
+            <Image
+              source={{ uri: expandedImageUrl }}
+              style={styles.fullscreenImage}
+              resizeMode="contain"
             />
           )}
-
-          <TouchableOpacity
-            style={[styles.sendBtn, (sending || isRecording) && { opacity: 0.6 }]}
-            onPress={handleSendText}
-            disabled={sending || isRecording}
-          >
-            {sending ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
-            ) : (
-              <Ionicons name="send" size={18} color="#FFFFFF" />
-            )}
-          </TouchableOpacity>
-        </View>
-      </KeyboardAvoidingView>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -625,6 +883,12 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginTop: 2,
   },
+  recordingStatusText: {
+    color: '#F87171',
+    fontSize: 12,
+    fontWeight: '700',
+    marginTop: 2,
+  },
   center: {
     flex: 1,
     alignItems: 'center',
@@ -670,24 +934,42 @@ const styles = StyleSheet.create({
     height: 210,
     borderRadius: 10,
   },
-  audioRow: {
+  audioPlayerWrap: {
+    minWidth: 190,
+  },
+  audioControlsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    minWidth: 140,
+    justifyContent: 'center',
+    gap: 14,
   },
-  audioMeta: {
-    flexDirection: 'column',
+  audioSkipBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  audioTitle: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '700',
+  progressTrack: {
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
+    marginTop: 8,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: 4,
+    backgroundColor: '#93C5FD',
+  },
+  audioMetaRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 4,
   },
   audioDuration: {
     color: '#CBD5E1',
     fontSize: 11,
-    marginTop: 1,
   },
   composer: {
     flexDirection: 'row',
@@ -697,6 +979,32 @@ const styles = StyleSheet.create({
     backgroundColor: '#0D1B4B',
     borderTopWidth: 1,
     borderTopColor: 'rgba(59, 130, 246, 0.25)',
+  },
+  draftComposer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 10,
+    backgroundColor: '#0D1B4B',
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(59, 130, 246, 0.25)',
+  },
+  draftTrashBtn: {
+    width: 40,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: 'rgba(239, 68, 68, 0.18)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  draftPlayerBox: {
+    flex: 1,
+    backgroundColor: '#070E26',
+    borderWidth: 1,
+    borderColor: 'rgba(59, 130, 246, 0.35)',
+    borderRadius: 14,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
   },
   mediaBtn: {
     width: 40,
@@ -751,5 +1059,15 @@ const styles = StyleSheet.create({
     backgroundColor: '#3B82F6',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.94)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fullscreenImage: {
+    width: '100%',
+    height: '100%',
   },
 });
