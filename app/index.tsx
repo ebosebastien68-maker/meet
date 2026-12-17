@@ -1,5 +1,5 @@
-// app/index.tsx (En ligne, Filtre local sans requête, Partage par slug, Signalement 3x, Badge non lus)
-import React, { useState, useCallback, useMemo } from 'react';
+// app/index.tsx (En ligne, Recherche réseau, Partage par slug, Signalement 3x, Badge non lus)
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   StyleSheet,
   Text,
@@ -26,6 +26,7 @@ import { useRouter, useFocusEffect } from 'expo-router';
 import { API_BASE_URL } from '../lib/api';
 
 const SESSION_STORAGE_KEY = '@new_relation_user_session';
+const SEARCH_DEBOUNCE_MS = 350;
 
 type ObjectiveCategory = 'business' | 'love' | 'friendship';
 type AccountType = 'public' | 'private';
@@ -159,11 +160,12 @@ function RenderVerifiedLinksText({
 export default function IndexScreen() {
   const router = useRouter();
 
-  const [allProfiles, setAllProfiles] = useState<PublicProfile[]>([]);
+  const [profiles, setProfiles] = useState<PublicProfile[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [searching, setSearching] = useState<boolean>(false);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [selectedCategory, setSelectedCategory] = useState<ObjectiveCategory | 'all'>('all');
-  const [onlyVerified, setOnlyVerified] = useState<boolean>(false);
+  const [searchQuery, setSearchQuery] = useState<string>('');
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>({});
 
@@ -195,18 +197,11 @@ export default function IndexScreen() {
   const [commentInput, setCommentInput] = useState<string>('');
   const [submittingComment, setSubmittingComment] = useState<boolean>(false);
 
-  // Modale de confirmation de signalement (Web & Mobile)
   const [reportTarget, setReportTarget] = useState<PublicProfile | null>(null);
   const [reportLoading, setReportLoading] = useState<boolean>(false);
 
-  // Filtrage 100% local côté frontend sans requête supplémentaire
-  const filteredProfiles = useMemo(() => {
-    return allProfiles.filter((p) => {
-      if (onlyVerified && !p.is_verified) return false;
-      if (selectedCategory !== 'all' && p.objective_category !== selectedCategory) return false;
-      return true;
-    });
-  }, [allProfiles, selectedCategory, onlyVerified]);
+  const requestSeqRef = useRef<number>(0);
+  const hasMountedRef = useRef<boolean>(false);
 
   const fetchUnreadCount = useCallback(async (token?: string | null) => {
     if (!token) {
@@ -257,6 +252,85 @@ export default function IndexScreen() {
     }
   };
 
+  const loadProfiles = useCallback(
+    async (options?: {
+      isRefresh?: boolean;
+      isSearch?: boolean;
+      overrideToken?: string | null;
+      category?: ObjectiveCategory | 'all';
+      search?: string;
+    }) => {
+      const seq = ++requestSeqRef.current;
+      const isRefresh = Boolean(options?.isRefresh);
+      const isSearch = Boolean(options?.isSearch);
+      const activeCategory = options?.category ?? selectedCategory;
+      const activeSearch = (options?.search ?? searchQuery).trim();
+
+      if (isRefresh) {
+        setRefreshing(true);
+      } else if (isSearch) {
+        setSearching(true);
+      } else if (profiles.length === 0) {
+        setLoading(true);
+      } else {
+        setSearching(true);
+      }
+
+      setFetchError(null);
+
+      try {
+        const activeToken =
+          options?.overrideToken !== undefined ? options.overrideToken : session?.access_token ?? null;
+
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (activeToken) headers.Authorization = `Bearer ${activeToken}`;
+
+        const payload: Record<string, any> = {
+          action: 'list',
+          limit: 100,
+          offset: 0,
+        };
+
+        if (activeCategory !== 'all') {
+          payload.category = activeCategory;
+        }
+
+        if (activeSearch) {
+          payload.search = activeSearch;
+        }
+
+        const response = await fetch(`${API_BASE_URL}/profiles/public`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(payload),
+        });
+
+        const json = await response.json();
+        if (!response.ok) {
+          throw new Error(json.error || 'Erreur lors du chargement des profils.');
+        }
+
+        if (seq !== requestSeqRef.current) return;
+
+        setFailedAvatars({});
+        setProfiles(json.profiles || []);
+        if (activeToken) {
+          fetchUnreadCount(activeToken);
+        }
+      } catch (err: any) {
+        if (seq !== requestSeqRef.current) return;
+        setFetchError(err.message || 'Impossible de contacter le serveur.');
+      } finally {
+        if (seq === requestSeqRef.current) {
+          setLoading(false);
+          setSearching(false);
+          setRefreshing(false);
+        }
+      }
+    },
+    [selectedCategory, searchQuery, session?.access_token, fetchUnreadCount, profiles.length]
+  );
+
   const handleLogout = async () => {
     const performLogout = async () => {
       setSession(null);
@@ -266,7 +340,7 @@ export default function IndexScreen() {
       } catch {
         // Ignorer
       }
-      loadProfiles(true, null);
+      loadProfiles({ isRefresh: true, overrideToken: null });
     };
 
     if (Platform.OS === 'web') {
@@ -280,52 +354,35 @@ export default function IndexScreen() {
     ]);
   };
 
-  const loadProfiles = useCallback(
-    async (isRefresh = false, overrideToken?: string | null) => {
-      if (isRefresh) setRefreshing(true);
-      else setLoading(true);
-      setFetchError(null);
-
-      try {
-        const activeToken =
-          overrideToken !== undefined ? overrideToken : session?.access_token ?? null;
-
-        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-        if (activeToken) headers.Authorization = `Bearer ${activeToken}`;
-
-        const response = await fetch(`${API_BASE_URL}/profiles/public`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({ action: 'list', limit: 100, offset: 0 }),
-        });
-
-        const json = await response.json();
-        if (!response.ok) {
-          throw new Error(json.error || 'Erreur lors du chargement des profils.');
-        }
-
-        setFailedAvatars({});
-        setAllProfiles(json.profiles || []);
-        if (activeToken) {
-          fetchUnreadCount(activeToken);
-        }
-      } catch (err: any) {
-        setFetchError(err.message || 'Impossible de contacter le serveur.');
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
-      }
-    },
-    [session?.access_token, fetchUnreadCount]
-  );
-
   useFocusEffect(
     useCallback(() => {
       syncSessionFromStorage().then((restored) => {
-        loadProfiles(false, restored?.access_token ?? null);
+        loadProfiles({
+          overrideToken: restored?.access_token ?? null,
+          category: selectedCategory,
+          search: searchQuery,
+        });
       });
-    }, [syncSessionFromStorage, loadProfiles])
+    }, [syncSessionFromStorage, loadProfiles, selectedCategory, searchQuery])
   );
+
+  // Requête réseau debounced à chaque changement de recherche ou de catégorie
+  useEffect(() => {
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      loadProfiles({
+        isSearch: true,
+        category: selectedCategory,
+        search: searchQuery,
+      });
+    }, SEARCH_DEBOUNCE_MS);
+
+    return () => clearTimeout(timer);
+  }, [searchQuery, selectedCategory, loadProfiles]);
 
   const openAuthModal = (
     mode: 'login' | 'register' | 'confirm_sent' | 'forgot' | 'forgot_sent',
@@ -378,7 +435,6 @@ export default function IndexScreen() {
     }
   };
 
-  // Ouvre la modale de confirmation (remplace Alert.alert sur Web & Mobile)
   const handleReportProfile = (target: PublicProfile) => {
     setReportTarget(target);
   };
@@ -406,7 +462,7 @@ export default function IndexScreen() {
       if (!res.ok) throw new Error(json.error || 'Signalement impossible.');
 
       if (json.hidden) {
-        setAllProfiles((prev) => prev.filter((p) => p.id !== reportTarget.id));
+        setProfiles((prev) => prev.filter((p) => p.id !== reportTarget.id));
         setExpandedProfile(null);
       }
 
@@ -429,7 +485,7 @@ export default function IndexScreen() {
     const wasLiked = target.liked_by_me;
     const optimisticDelta = wasLiked ? -1 : 1;
 
-    setAllProfiles((prev) =>
+    setProfiles((prev) =>
       prev.map((p) =>
         p.id === target.id
           ? {
@@ -473,7 +529,7 @@ export default function IndexScreen() {
         fetchInteractions(target.id);
       }
     } catch {
-      setAllProfiles((prev) =>
+      setProfiles((prev) =>
         prev.map((p) =>
           p.id === target.id
             ? {
@@ -547,7 +603,7 @@ export default function IndexScreen() {
       setCommentInput('');
       if (json.comment) setCommentsList((prev) => [...prev, json.comment]);
 
-      setAllProfiles((prev) =>
+      setProfiles((prev) =>
         prev.map((p) =>
           p.id === interactionsTarget.id
             ? { ...p, comments_count: (p.comments_count || 0) + 1 }
@@ -576,7 +632,7 @@ export default function IndexScreen() {
 
       if (res.ok) {
         setCommentsList((prev) => prev.filter((c) => c.id !== commentId));
-        setAllProfiles((prev) =>
+        setProfiles((prev) =>
           prev.map((p) =>
             p.id === interactionsTarget.id
               ? { ...p, comments_count: Math.max(0, (p.comments_count || 0) - 1) }
@@ -667,7 +723,7 @@ export default function IndexScreen() {
 
       await persistSession(newSession);
       setAuthModalVisible(false);
-      loadProfiles(true, newSession.access_token);
+      loadProfiles({ isRefresh: true, overrideToken: newSession.access_token });
 
       if (pendingChatTarget) {
         const target = pendingChatTarget;
@@ -949,30 +1005,55 @@ export default function IndexScreen() {
         )}
       </View>
 
-      {/* FILTRES LOCAUX (SANS REQUÊTE RÉSEAU) */}
+      {/* RECHERCHE RÉSEAU + FILTRES */}
       <View style={styles.filterBar}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterScroll}>
+        <View style={styles.searchBar}>
+          <Ionicons name="search" size={18} color="#64748B" />
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Rechercher par nom complet..."
+            placeholderTextColor="#64748B"
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="search"
+            onSubmitEditing={() =>
+              loadProfiles({
+                isSearch: true,
+                category: selectedCategory,
+                search: searchQuery,
+              })
+            }
+          />
+          {searching && <ActivityIndicator size="small" color="#3B82F6" />}
+          {searchQuery.length > 0 && (
+            <TouchableOpacity
+              accessibilityLabel="Effacer la recherche"
+              onPress={() => setSearchQuery('')}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Ionicons name="close-circle" size={18} color="#94A3B8" />
+            </TouchableOpacity>
+          )}
+        </View>
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.filterScroll}
+        >
           <TouchableOpacity
             style={[styles.filterChip, selectedCategory === 'all' && styles.filterChipActive]}
             onPress={() => setSelectedCategory('all')}
           >
-            <Text style={[styles.filterChipText, selectedCategory === 'all' && styles.filterChipTextActive]}>
+            <Text
+              style={[
+                styles.filterChipText,
+                selectedCategory === 'all' && styles.filterChipTextActive,
+              ]}
+            >
               Tous
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.filterChip, onlyVerified && styles.filterChipVerifiedActive]}
-            onPress={() => setOnlyVerified((prev) => !prev)}
-          >
-            <Ionicons
-              name="checkmark-circle"
-              size={14}
-              color={onlyVerified ? '#FFFFFF' : '#3B82F6'}
-              style={{ marginRight: 6 }}
-            />
-            <Text style={[styles.filterChipText, onlyVerified && styles.filterChipTextActive]}>
-              Vérifiés
             </Text>
           </TouchableOpacity>
 
@@ -1009,27 +1090,45 @@ export default function IndexScreen() {
         <View style={styles.centerState}>
           <Ionicons name="cloud-offline-outline" size={42} color="#EF4444" />
           <Text style={styles.errorText}>{fetchError}</Text>
-          <TouchableOpacity style={styles.retryButton} onPress={() => loadProfiles()}>
+          <TouchableOpacity
+            style={styles.retryButton}
+            onPress={() =>
+              loadProfiles({
+                category: selectedCategory,
+                search: searchQuery,
+              })
+            }
+          >
             <Text style={styles.retryButtonText}>Réessayer</Text>
           </TouchableOpacity>
         </View>
       ) : (
         <FlatList
-          data={filteredProfiles}
+          data={profiles}
           keyExtractor={(item) => item.id}
           renderItem={renderProfileCard}
           contentContainerStyle={styles.listContainer}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
-              onRefresh={() => loadProfiles(true)}
+              onRefresh={() =>
+                loadProfiles({
+                  isRefresh: true,
+                  category: selectedCategory,
+                  search: searchQuery,
+                })
+              }
               tintColor="#3B82F6"
             />
           }
           ListEmptyComponent={
             <View style={styles.centerState}>
               <Ionicons name="people-outline" size={44} color="#64748B" />
-              <Text style={styles.stateText}>Aucun compte public ne correspond à ce filtre.</Text>
+              <Text style={styles.stateText}>
+                {searchQuery.trim()
+                  ? 'Aucun profil ne correspond à votre recherche.'
+                  : 'Aucun compte public ne correspond à ce filtre.'}
+              </Text>
             </View>
           }
         />
@@ -1103,7 +1202,9 @@ export default function IndexScreen() {
 
                 <View style={[styles.metaRow, { marginTop: 8 }]}>
                   {expandedCat && (
-                    <View style={[styles.categoryBadge, { backgroundColor: expandedCat.bg, marginTop: 0 }]}>
+                    <View
+                      style={[styles.categoryBadge, { backgroundColor: expandedCat.bg, marginTop: 0 }]}
+                    >
                       <Ionicons name={expandedCat.icon} size={14} color={expandedCat.color} />
                       <Text style={[styles.categoryText, { color: expandedCat.color, fontSize: 13 }]}>
                         {expandedCat.label}
@@ -1830,9 +1931,23 @@ const styles = StyleSheet.create({
     backgroundColor: '#3B82F6',
     borderColor: '#3B82F6',
   },
-  filterChipVerifiedActive: {
-    backgroundColor: '#1D4ED8',
-    borderColor: '#60A5FA',
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: 16,
+    marginBottom: 10,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    backgroundColor: '#070E26',
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.25)',
+  },
+  searchInput: {
+    flex: 1,
+    paddingVertical: 10,
+    color: '#FFFFFF',
+    fontSize: 14,
   },
   filterChipText: {
     color: '#94A3B8',
