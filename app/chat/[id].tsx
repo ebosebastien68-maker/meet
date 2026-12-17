@@ -1,4 +1,4 @@
-// app/chat/[id].tsx (Messagerie temps réel Socket.io)
+// app/chat/[id].tsx
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   StyleSheet,
@@ -12,11 +12,15 @@ import {
   StatusBar,
   KeyboardAvoidingView,
   Platform,
+  Image,
+  Alert,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { io, Socket } from 'socket.io-client';
+import * as ImagePicker from 'expo-image-picker';
+import { Audio } from 'expo-av';
 import { API_BASE_URL } from '../../lib/api';
 
 const SESSION_STORAGE_KEY = '@new_relation_user_session';
@@ -25,10 +29,10 @@ interface ChatMessage {
   id: string;
   conversation_id: string;
   sender_id: string;
-  type: 'text' | 'image' | 'audio';
+  message_type: 'text' | 'image' | 'audio';
   content: string;
+  media_url: string | null;
   media_duration: number | null;
-  is_read: boolean;
   created_at: string;
 }
 
@@ -48,13 +52,23 @@ export default function ChatRoomScreen() {
   const socketRef = useRef<Socket | null>(null);
   const flatListRef = useRef<FlatList<ChatMessage> | null>(null);
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const recordingRef = useRef<Audio.Recording | null>(null);
+  const soundRef = useRef<Audio.Sound | null>(null);
+  const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  const [token, setToken] = useState<string>('');
   const [myUserId, setMyUserId] = useState<string>('');
   const [conversationId, setConversationId] = useState<string>(params.conversationId || '');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputText, setInputText] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
+  const [sending, setSending] = useState<boolean>(false);
+  const [isOtherOnline, setIsOtherOnline] = useState<boolean>(false);
   const [otherTyping, setOtherTyping] = useState<boolean>(false);
+
+  const [isRecording, setIsRecording] = useState<boolean>(false);
+  const [recordSeconds, setRecordSeconds] = useState<number>(0);
+  const [playingId, setPlayingId] = useState<string | null>(null);
 
   const setupChat = useCallback(async () => {
     try {
@@ -65,13 +79,14 @@ export default function ChatRoomScreen() {
       }
 
       const session = JSON.parse(stored);
-      const token = session?.access_token;
+      const accessToken = session?.access_token;
       const uid = session?.user?.id;
-      if (!token || !uid) {
+      if (!accessToken || !uid) {
         router.replace('/');
         return;
       }
 
+      setToken(accessToken);
       setMyUserId(uid);
 
       let activeConvId = params.conversationId || '';
@@ -80,11 +95,11 @@ export default function ChatRoomScreen() {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
+            Authorization: `Bearer ${accessToken}`,
           },
           body: JSON.stringify({
             action: 'get_or_create_conversation',
-            target_user_id: targetUserId,
+            recipient_id: targetUserId,
           }),
         });
         const convJson = await convRes.json();
@@ -100,10 +115,10 @@ export default function ChatRoomScreen() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
+          Authorization: `Bearer ${accessToken}`,
         },
         body: JSON.stringify({
-          action: 'list_messages',
+          action: 'get_messages',
           conversation_id: activeConvId,
         }),
       });
@@ -113,36 +128,38 @@ export default function ChatRoomScreen() {
       }
 
       const socket = io(API_BASE_URL, {
-        auth: { token },
+        auth: { token: accessToken },
         transports: ['websocket', 'polling'],
       });
       socketRef.current = socket;
 
       socket.on('connect', () => {
-        socket.emit('join_conversation', activeConvId);
-        socket.emit('mark_read', { conversation_id: activeConvId });
+        socket.emit('conversation:join', activeConvId);
       });
 
-      socket.on('receive_message', (msg: ChatMessage) => {
+      socket.on('presence:list', (payload: { online_user_ids?: string[] }) => {
+        if (Array.isArray(payload?.online_user_ids)) {
+          setIsOtherOnline(payload.online_user_ids.includes(targetUserId));
+        }
+      });
+
+      socket.on('presence:update', (payload: { user_id?: string; is_online?: boolean }) => {
+        if (payload?.user_id === targetUserId) {
+          setIsOtherOnline(Boolean(payload.is_online));
+        }
+      });
+
+      socket.on('message:new', (msg: ChatMessage) => {
         if (msg.conversation_id !== activeConvId) return;
         setMessages((prev) => {
           if (prev.some((m) => m.id === msg.id)) return prev;
           return [...prev, msg];
         });
-        if (msg.sender_id !== uid) {
-          socket.emit('mark_read', { conversation_id: activeConvId });
-        }
       });
 
-      socket.on('user_typing', (payload: { conversation_id: string; user_id: string; typing: boolean }) => {
-        if (payload.conversation_id === activeConvId && payload.user_id !== uid) {
-          setOtherTyping(Boolean(payload.typing));
-        }
-      });
-
-      socket.on('messages_read', (payload: { conversation_id: string; reader_id: string }) => {
-        if (payload.conversation_id === activeConvId && payload.reader_id !== uid) {
-          setMessages((prev) => prev.map((m) => (m.sender_id === uid ? { ...m, is_read: true } : m)));
+      socket.on('typing', (payload: { conversation_id?: string; user_id?: string; is_typing?: boolean }) => {
+        if (payload?.conversation_id === activeConvId && payload?.user_id !== uid) {
+          setOtherTyping(Boolean(payload.is_typing));
         }
       });
     } finally {
@@ -154,53 +171,286 @@ export default function ChatRoomScreen() {
     setupChat();
     return () => {
       if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+      if (recordTimerRef.current) clearInterval(recordTimerRef.current);
+      if (soundRef.current) {
+        soundRef.current.unloadAsync().catch(() => {});
+      }
       if (conversationId) {
-        socketRef.current?.emit('leave_conversation', conversationId);
+        socketRef.current?.emit('conversation:leave', conversationId);
       }
       socketRef.current?.disconnect();
       socketRef.current = null;
     };
   }, [setupChat]);
 
+  const uploadMediaViaSignedUrl = async (
+    uri: string,
+    mimeType: string,
+    ext: string
+  ): Promise<{ path: string; public_url: string } | null> => {
+    if (!token || !conversationId) return null;
+    try {
+      const signRes = await fetch(`${API_BASE_URL}/chat`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          action: 'get_upload_url',
+          conversation_id: conversationId,
+          ext,
+        }),
+      });
+      const signJson = await signRes.json();
+      if (!signRes.ok || !signJson.signed_url || !signJson.path || !signJson.public_url) {
+        return null;
+      }
+
+      const fileRes = await fetch(uri);
+      const blob = await fileRes.blob();
+
+      const putRes = await fetch(signJson.signed_url, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': mimeType,
+        },
+        body: blob,
+      });
+
+      if (!putRes.ok) return null;
+      return { path: signJson.path, public_url: signJson.public_url };
+    } catch {
+      return null;
+    }
+  };
+
+  const sendMessageToApi = async (payload: {
+    message_type: 'text' | 'image' | 'audio';
+    content?: string;
+    media_path?: string;
+    media_url?: string;
+    media_duration?: number;
+  }) => {
+    if (!conversationId || !token) return;
+    setSending(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/chat`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          action: 'send_message',
+          conversation_id: conversationId,
+          ...payload,
+        }),
+      });
+      const json = await res.json();
+      if (res.ok && json.message) {
+        setMessages((prev) => {
+          if (prev.some((m) => m.id === json.message.id)) return prev;
+          return [...prev, json.message];
+        });
+      }
+    } finally {
+      setSending(false);
+    }
+  };
+
   const handleInputChange = (val: string) => {
     setInputText(val);
     if (!socketRef.current || !conversationId) return;
 
-    socketRef.current.emit('typing_start', { conversation_id: conversationId });
+    socketRef.current.emit('typing', { conversation_id: conversationId, is_typing: true });
 
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     typingTimeoutRef.current = setTimeout(() => {
-      socketRef.current?.emit('typing_stop', { conversation_id: conversationId });
+      socketRef.current?.emit('typing', { conversation_id: conversationId, is_typing: false });
     }, 1500);
   };
 
-  const handleSend = () => {
+  const handleSendText = async () => {
     const trimmed = inputText.trim();
-    if (!trimmed || !conversationId || !socketRef.current) return;
-
-    socketRef.current.emit('send_message', {
-      conversation_id: conversationId,
-      type: 'text',
-      content: trimmed,
-    });
-    socketRef.current.emit('typing_stop', { conversation_id: conversationId });
+    if (!trimmed || sending) return;
     setInputText('');
+    socketRef.current?.emit('typing', { conversation_id: conversationId, is_typing: false });
+    await sendMessageToApi({ message_type: 'text', content: trimmed });
+  };
+
+  const handlePickImage = async () => {
+    if (sending) return;
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) {
+      Alert.alert('Permission requise', 'Autorisez l’accès à vos photos pour envoyer une image.');
+      return;
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      quality: 0.75,
+    });
+
+    if (result.canceled || !result.assets?.[0]?.uri) return;
+    const asset = result.assets[0];
+    const ext = asset.uri.split('.').pop()?.toLowerCase() || 'jpg';
+    const mimeType = asset.mimeType || (ext === 'png' ? 'image/png' : 'image/jpeg');
+
+    setSending(true);
+    const uploaded = await uploadMediaViaSignedUrl(asset.uri, mimeType, ext);
+    if (uploaded) {
+      await sendMessageToApi({
+        message_type: 'image',
+        content: 'Image',
+        media_path: uploaded.path,
+        media_url: uploaded.public_url,
+      });
+    } else {
+      setSending(false);
+      Alert.alert('Erreur', 'Impossible d’envoyer l’image.');
+    }
+  };
+
+  const handleToggleRecording = async () => {
+    if (isRecording) {
+      try {
+        setIsRecording(false);
+        if (recordTimerRef.current) {
+          clearInterval(recordTimerRef.current);
+          recordTimerRef.current = null;
+        }
+        const rec = recordingRef.current;
+        recordingRef.current = null;
+        if (!rec) return;
+
+        await rec.stopAndUnloadAsync();
+        const uri = rec.getURI();
+        const duration = recordSeconds;
+        setRecordSeconds(0);
+
+        if (uri) {
+          setSending(true);
+          const uploaded = await uploadMediaViaSignedUrl(uri, 'audio/m4a', 'm4a');
+          if (uploaded) {
+            await sendMessageToApi({
+              message_type: 'audio',
+              content: 'Note vocale',
+              media_path: uploaded.path,
+              media_url: uploaded.public_url,
+              media_duration: duration,
+            });
+          } else {
+            setSending(false);
+            Alert.alert('Erreur', 'Impossible d’envoyer la note vocale.');
+          }
+        }
+      } catch {
+        setIsRecording(false);
+        setRecordSeconds(0);
+        setSending(false);
+      }
+      return;
+    }
+
+    try {
+      const perm = await Audio.requestPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Permission requise', 'Autorisez le micro pour enregistrer une note vocale.');
+        return;
+      }
+
+      await Audio.setAudioModeAsync({
+        allowsRecordingIOS: true,
+        playsInSilentModeIOS: true,
+      });
+
+      const { recording } = await Audio.Recording.createAsync(
+        Audio.RecordingOptionsPresets.HIGH_QUALITY
+      );
+      recordingRef.current = recording;
+      setIsRecording(true);
+      setRecordSeconds(0);
+
+      recordTimerRef.current = setInterval(() => {
+        setRecordSeconds((s) => s + 1);
+      }, 1000);
+    } catch {
+      Alert.alert('Erreur', 'Impossible de démarrer l’enregistrement.');
+    }
+  };
+
+  const handlePlayAudio = async (item: ChatMessage) => {
+    if (!item.media_url) return;
+    try {
+      if (playingId === item.id && soundRef.current) {
+        await soundRef.current.stopAsync();
+        await soundRef.current.unloadAsync();
+        soundRef.current = null;
+        setPlayingId(null);
+        return;
+      }
+
+      if (soundRef.current) {
+        await soundRef.current.stopAsync();
+        await soundRef.current.unloadAsync();
+        soundRef.current = null;
+      }
+
+      await Audio.setAudioModeAsync({
+        allowsRecordingIOS: false,
+        playsInSilentModeIOS: true,
+      });
+
+      const { sound } = await Audio.Sound.createAsync(
+        { uri: item.media_url },
+        { shouldPlay: true }
+      );
+      soundRef.current = sound;
+      setPlayingId(item.id);
+
+      sound.setOnPlaybackStatusUpdate((status) => {
+        if (status.isLoaded && status.didJustFinish) {
+          setPlayingId(null);
+          sound.unloadAsync().catch(() => {});
+          soundRef.current = null;
+        }
+      });
+    } catch {
+      setPlayingId(null);
+    }
+  };
+
+  const formatDuration = (sec: number | null) => {
+    const total = Math.max(0, Math.round(sec ?? 0));
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    return `${m}:${s < 10 ? '0' : ''}${s}`;
   };
 
   const renderMessage = ({ item }: { item: ChatMessage }) => {
     const isMine = item.sender_id === myUserId;
+    const isAudioPlaying = playingId === item.id;
+
     return (
       <View style={[styles.bubbleRow, isMine ? styles.bubbleRowMine : styles.bubbleRowOther]}>
         <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleOther]}>
-          <Text style={styles.bubbleText}>{item.content}</Text>
-          {isMine && (
-            <View style={styles.readRow}>
+          {item.message_type === 'image' && item.media_url ? (
+            <Image source={{ uri: item.media_url }} style={styles.chatImage} resizeMode="cover" />
+          ) : item.message_type === 'audio' && item.media_url ? (
+            <TouchableOpacity style={styles.audioRow} onPress={() => handlePlayAudio(item)}>
               <Ionicons
-                name={item.is_read ? 'checkmark-done' : 'checkmark'}
-                size={14}
-                color={item.is_read ? '#60A5FA' : '#CBD5E1'}
+                name={isAudioPlaying ? 'stop-circle' : 'play-circle'}
+                size={28}
+                color="#FFFFFF"
               />
-            </View>
+              <View style={styles.audioMeta}>
+                <Text style={styles.audioTitle}>Note vocale</Text>
+                <Text style={styles.audioDuration}>{formatDuration(item.media_duration)}</Text>
+              </View>
+            </TouchableOpacity>
+          ) : (
+            <Text style={styles.bubbleText}>{item.content}</Text>
           )}
         </View>
       </View>
@@ -225,7 +475,21 @@ export default function ChatRoomScreen() {
               <Ionicons name="checkmark-circle" size={16} color="#3B82F6" style={{ marginLeft: 5 }} />
             )}
           </View>
-          {otherTyping && <Text style={styles.typingText}>En train d’écrire...</Text>}
+          {otherTyping ? (
+            <Text style={styles.typingText}>En train d’écrire...</Text>
+          ) : (
+            <View style={styles.statusRow}>
+              <View
+                style={[
+                  styles.statusDot,
+                  { backgroundColor: isOtherOnline ? '#10B981' : '#64748B' },
+                ]}
+              />
+              <Text style={styles.statusText}>
+                {isOtherOnline ? 'En ligne' : 'Hors ligne'}
+              </Text>
+            </View>
+          )}
         </View>
 
         <View style={{ width: 38 }} />
@@ -251,16 +515,50 @@ export default function ChatRoomScreen() {
         )}
 
         <View style={styles.composer}>
-          <TextInput
-            style={styles.input}
-            placeholder="Écrire un message..."
-            placeholderTextColor="#64748B"
-            value={inputText}
-            onChangeText={handleInputChange}
-            multiline
-          />
-          <TouchableOpacity style={styles.sendBtn} onPress={handleSend}>
-            <Ionicons name="send" size={18} color="#FFFFFF" />
+          <TouchableOpacity style={styles.mediaBtn} onPress={handlePickImage} disabled={sending || isRecording}>
+            <Ionicons name="image-outline" size={22} color="#93C5FD" />
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.mediaBtn, isRecording && styles.mediaBtnRecording]}
+            onPress={handleToggleRecording}
+            disabled={sending}
+          >
+            <Ionicons
+              name={isRecording ? 'stop' : 'mic-outline'}
+              size={22}
+              color={isRecording ? '#FFFFFF' : '#93C5FD'}
+            />
+          </TouchableOpacity>
+
+          {isRecording ? (
+            <View style={styles.recordingBar}>
+              <View style={styles.recDot} />
+              <Text style={styles.recordingText}>
+                Enregistrement... {formatDuration(recordSeconds)}
+              </Text>
+            </View>
+          ) : (
+            <TextInput
+              style={styles.input}
+              placeholder="Écrire un message..."
+              placeholderTextColor="#64748B"
+              value={inputText}
+              onChangeText={handleInputChange}
+              multiline
+            />
+          )}
+
+          <TouchableOpacity
+            style={[styles.sendBtn, (sending || isRecording) && { opacity: 0.6 }]}
+            onPress={handleSendText}
+            disabled={sending || isRecording}
+          >
+            {sending ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Ionicons name="send" size={18} color="#FFFFFF" />
+            )}
           </TouchableOpacity>
         </View>
       </KeyboardAvoidingView>
@@ -305,6 +603,22 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '800',
   },
+  statusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 2,
+    gap: 5,
+  },
+  statusDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  statusText: {
+    color: '#94A3B8',
+    fontSize: 12,
+    fontWeight: '600',
+  },
   typingText: {
     color: '#10B981',
     fontSize: 12,
@@ -332,7 +646,7 @@ const styles = StyleSheet.create({
   },
   bubble: {
     maxWidth: '78%',
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     paddingVertical: 10,
     borderRadius: 16,
   },
@@ -351,18 +665,72 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
   },
-  readRow: {
-    alignItems: 'flex-end',
-    marginTop: 2,
+  chatImage: {
+    width: 210,
+    height: 210,
+    borderRadius: 10,
+  },
+  audioRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minWidth: 140,
+  },
+  audioMeta: {
+    flexDirection: 'column',
+  },
+  audioTitle: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  audioDuration: {
+    color: '#CBD5E1',
+    fontSize: 11,
+    marginTop: 1,
   },
   composer: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: 8,
-    padding: 12,
+    padding: 10,
     backgroundColor: '#0D1B4B',
     borderTopWidth: 1,
     borderTopColor: 'rgba(59, 130, 246, 0.25)',
+  },
+  mediaBtn: {
+    width: 40,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: 'rgba(59, 130, 246, 0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  mediaBtnRecording: {
+    backgroundColor: '#EF4444',
+  },
+  recordingBar: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#070E26',
+    borderWidth: 1,
+    borderColor: '#EF4444',
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    height: 44,
+  },
+  recDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#EF4444',
+  },
+  recordingText: {
+    color: '#FCA5A5',
+    fontSize: 13,
+    fontWeight: '700',
   },
   input: {
     flex: 1,
