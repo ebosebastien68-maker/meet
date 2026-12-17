@@ -3,39 +3,54 @@ import React, { useEffect, useRef } from 'react';
 import { AppState, AppStateStatus } from 'react-native';
 import { Stack } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { io, Socket } from 'socket.io-client';
 import { API_BASE_URL } from '../lib/api';
+import { connectSocket, disconnectSocket, getSocket } from '../src/lib/socket';
 
 const SESSION_STORAGE_KEY = '@new_relation_user_session';
 const PRESENCE_INTERVAL_MS = 60_000;
 
 export default function RootLayout() {
-  const socketRef = useRef<Socket | null>(null);
   const lastPingRef = useRef<number>(0);
 
   useEffect(() => {
     let active = true;
+
+    const getStoredToken = async (): Promise<string | null> => {
+      try {
+        const stored = await AsyncStorage.getItem(SESSION_STORAGE_KEY);
+        if (!stored) return null;
+        const session = JSON.parse(stored);
+        return typeof session?.access_token === 'string' && session.access_token.trim()
+          ? session.access_token
+          : null;
+      } catch {
+        return null;
+      }
+    };
 
     const pingPresence = async () => {
       const now = Date.now();
       if (now - lastPingRef.current < PRESENCE_INTERVAL_MS) return;
 
       try {
-        const stored = await AsyncStorage.getItem(SESSION_STORAGE_KEY);
-        if (!stored) return;
-        const session = JSON.parse(stored);
-        if (!session?.access_token) return;
+        const token = await getStoredToken();
+        if (!token) {
+          disconnectSocket();
+          return;
+        }
 
         lastPingRef.current = now;
 
-        if (socketRef.current?.connected) {
-          socketRef.current.emit('heartbeat');
+        const socket = getSocket();
+        if (socket?.connected) {
+          socket.emit('heartbeat');
         } else {
+          connectSocket(token);
           await fetch(`${API_BASE_URL}/profile`, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
-              Authorization: `Bearer ${session.access_token}`,
+              Authorization: `Bearer ${token}`,
             },
             body: JSON.stringify({ action: 'get_me' }),
           });
@@ -45,30 +60,15 @@ export default function RootLayout() {
       }
     };
 
-    const connectSocket = async () => {
-      try {
-        const stored = await AsyncStorage.getItem(SESSION_STORAGE_KEY);
-        if (!stored || !active) return;
-        const session = JSON.parse(stored);
-        if (!session?.access_token) return;
+    const init = async () => {
+      const token = await getStoredToken();
+      if (!token || !active) return;
 
-        if (socketRef.current) {
-          socketRef.current.disconnect();
-        }
-
-        const socket = io(API_BASE_URL, {
-          auth: { token: session.access_token },
-          transports: ['websocket', 'polling'],
-        });
-
-        socketRef.current = socket;
-        lastPingRef.current = Date.now();
-      } catch {
-        // Ignorer
-      }
+      connectSocket(token);
+      lastPingRef.current = Date.now();
     };
 
-    connectSocket();
+    init();
 
     const interval = setInterval(() => {
       pingPresence();
@@ -84,8 +84,7 @@ export default function RootLayout() {
       active = false;
       clearInterval(interval);
       sub.remove();
-      socketRef.current?.disconnect();
-      socketRef.current = null;
+      disconnectSocket();
     };
   }, []);
 
