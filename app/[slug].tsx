@@ -1,4 +1,4 @@
-// app/u/[slug].tsx
+// app/[slug].tsx
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import {
   StyleSheet,
@@ -15,7 +15,6 @@ import {
   TextInput,
   KeyboardAvoidingView,
   Platform,
-  Alert,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
@@ -59,13 +58,14 @@ interface StoredSession {
   } | null;
 }
 
-type AttachmentKind = 'image' | 'video' | 'audio';
+type AttachmentKind = 'image' | 'audio';
 
 interface DraftAttachment {
   kind: AttachmentKind;
   uri: string;
   name: string;
   mimeType: string;
+  ext: string;
   size: number | null;
   durationSec?: number;
 }
@@ -168,7 +168,6 @@ export default function PublicSlugProfileScreen() {
   const recordingRef = useRef<Audio.Recording | null>(null);
   const soundRef = useRef<Audio.Sound | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const draftLoadedRef = useRef(false);
 
   const draftKey = profile?.id
     ? `${DRAFT_STORAGE_PREFIX}${profile.id}`
@@ -273,12 +272,14 @@ export default function PublicSlugProfileScreen() {
         const raw = await AsyncStorage.getItem(draftKey);
         if (active && raw) {
           const parsed = JSON.parse(raw);
-          setDraft({ ...EMPTY_DRAFT, ...parsed });
+          const safeAttachment =
+            parsed?.attachment?.kind === 'image' || parsed?.attachment?.kind === 'audio'
+              ? parsed.attachment
+              : null;
+          setDraft({ ...EMPTY_DRAFT, ...parsed, attachment: safeAttachment });
         }
       } catch {
         // Ignorer
-      } finally {
-        if (active) draftLoadedRef.current = true;
       }
     };
     loadSavedDraft();
@@ -296,7 +297,7 @@ export default function PublicSlugProfileScreen() {
         return null;
       }
       const parsed: StoredSession = JSON.parse(raw);
-      if (!parsed?.access_token) {
+      if (!parsed?.access_token || !parsed?.user?.id) {
         await AsyncStorage.removeItem(SESSION_STORAGE_KEY);
         setSession(null);
         return null;
@@ -348,44 +349,35 @@ export default function PublicSlugProfileScreen() {
     setModalVisible(false);
   };
 
-  const handlePickMedia = async (mediaType: 'images' | 'videos') => {
+  const handlePickImage = async () => {
     setErrorMessage(null);
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
-      setErrorMessage('Autorisation d’accès aux fichiers refusée.');
+      setErrorMessage('Autorisation d’accès aux photos refusée.');
       return;
     }
 
     const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes:
-        mediaType === 'images'
-          ? ImagePicker.MediaTypeOptions.Images
-          : ImagePicker.MediaTypeOptions.Videos,
+      mediaTypes: ['images'],
       allowsEditing: false,
-      quality: 0.85,
+      quality: 0.75,
     });
 
     if (result.canceled || !result.assets?.length) return;
     const asset = result.assets[0];
-    const kind: AttachmentKind = mediaType === 'images' ? 'image' : 'video';
-    const fallbackExt = kind === 'image' ? 'jpg' : 'mp4';
-    const fileName =
-      asset.fileName || asset.uri.split('/').pop() || `piece_jointe.${fallbackExt}`;
-    const mimeType =
-      asset.mimeType || (kind === 'image' ? 'image/jpeg' : 'video/mp4');
+    const ext = (asset.uri.split('.').pop() || 'jpg').toLowerCase();
+    const fileName = asset.fileName || asset.uri.split('/').pop() || `image.${ext}`;
+    const mimeType = asset.mimeType || (ext === 'png' ? 'image/png' : 'image/jpeg');
 
     updateDraft((prev) => ({
       ...prev,
       attachment: {
-        kind,
+        kind: 'image',
         uri: asset.uri,
         name: fileName,
         mimeType,
+        ext,
         size: typeof asset.fileSize === 'number' ? asset.fileSize : null,
-        durationSec:
-          typeof asset.duration === 'number'
-            ? Math.round(asset.duration / 1000)
-            : undefined,
       },
     }));
   };
@@ -454,6 +446,7 @@ export default function PublicSlugProfileScreen() {
             uri,
             name: `note_vocale_${Date.now()}.m4a`,
             mimeType: 'audio/m4a',
+            ext: 'm4a',
             size: null,
             durationSec,
           },
@@ -500,29 +493,95 @@ export default function PublicSlugProfileScreen() {
     updateDraft((prev) => ({ ...prev, attachment: null }));
   };
 
-  const uploadAttachmentWithToken = async (
-    attachment: DraftAttachment,
+  const getOrCreateConversationId = async (
+    targetProfileId: string,
     token: string
   ): Promise<string> => {
-    const formData = new FormData();
-    formData.append('file', {
-      uri: attachment.uri,
-      name: attachment.name,
-      type: attachment.mimeType,
-    } as any);
-
-    const uploadRes = await fetch(`${API_BASE_URL}/upload`, {
+    const convRes = await fetch(`${API_BASE_URL}/chat`, {
       method: 'POST',
       headers: {
+        'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
       },
-      body: formData,
+      body: JSON.stringify({
+        action: 'get_or_create_conversation',
+        recipient_id: targetProfileId,
+      }),
     });
-    const uploadJson = await uploadRes.json();
-    if (!uploadRes.ok || !uploadJson?.url) {
-      throw new Error(uploadJson?.error || 'Échec de l’envoi de la pièce jointe.');
+    const convJson = await convRes.json();
+    if (!convRes.ok || !convJson?.conversation?.id) {
+      throw new Error(convJson?.error || 'Impossible d’ouvrir la conversation.');
     }
-    return String(uploadJson.url);
+    return String(convJson.conversation.id);
+  };
+
+  const uploadMediaViaSignedUrl = async (
+    attachment: DraftAttachment,
+    conversationId: string,
+    token: string
+  ): Promise<{ path: string; public_url: string }> => {
+    const signRes = await fetch(`${API_BASE_URL}/chat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        action: 'get_upload_url',
+        conversation_id: conversationId,
+        ext: attachment.ext || (attachment.kind === 'audio' ? 'm4a' : 'jpg'),
+      }),
+    });
+    const signJson = await signRes.json();
+    if (!signRes.ok || !signJson?.signed_url || !signJson?.path || !signJson?.public_url) {
+      throw new Error(signJson?.error || 'Impossible de préparer l’envoi du fichier.');
+    }
+
+    const fileRes = await fetch(attachment.uri);
+    const blob = await fileRes.blob();
+
+    const putRes = await fetch(signJson.signed_url, {
+      method: 'PUT',
+      headers: { 'Content-Type': attachment.mimeType },
+      body: blob,
+    });
+    if (!putRes.ok) {
+      throw new Error('Échec de l’envoi du fichier vers le stockage.');
+    }
+
+    return {
+      path: String(signJson.path),
+      public_url: String(signJson.public_url),
+    };
+  };
+
+  const sendMessageToApi = async (
+    conversationId: string,
+    token: string,
+    payload: {
+      message_type: 'text' | 'image' | 'audio';
+      content: string;
+      media_path?: string;
+      media_url?: string;
+      media_duration?: number;
+    }
+  ) => {
+    const msgRes = await fetch(`${API_BASE_URL}/chat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        action: 'send_message',
+        conversation_id: conversationId,
+        ...payload,
+      }),
+    });
+    const msgJson = await msgRes.json();
+    if (!msgRes.ok) {
+      throw new Error(msgJson?.error || 'Impossible d’envoyer le message.');
+    }
   };
 
   const sendMessageAsAuthenticatedUser = async (
@@ -530,34 +589,40 @@ export default function PublicSlugProfileScreen() {
     currentDraft: SlugDraft
   ) => {
     if (!profile) return;
-    let attachmentUrl: string | null = null;
+
+    const convId = await getOrCreateConversationId(profile.id, activeSession.access_token);
+    const trimmedText = currentDraft.text.trim();
+
     if (currentDraft.attachment) {
-      attachmentUrl = await uploadAttachmentWithToken(
+      const uploaded = await uploadMediaViaSignedUrl(
         currentDraft.attachment,
+        convId,
         activeSession.access_token
       );
-    }
+      await sendMessageToApi(convId, activeSession.access_token, {
+        message_type: currentDraft.attachment.kind,
+        content:
+          trimmedText ||
+          (currentDraft.attachment.kind === 'audio' ? 'Note vocale' : 'Image'),
+        media_path: uploaded.path,
+        media_url: uploaded.public_url,
+        media_duration:
+          currentDraft.attachment.kind === 'audio'
+            ? currentDraft.attachment.durationSec ?? 0
+            : undefined,
+      });
 
-    const res = await fetch(`${API_BASE_URL}/chat`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${activeSession.access_token}`,
-      },
-      body: JSON.stringify({
-        action: 'send_or_create_contact',
-        recipient_id: profile.id,
-        content: currentDraft.text.trim(),
-        attachment_url: attachmentUrl,
-        attachment_type: currentDraft.attachment?.kind ?? null,
-        attachment_name: currentDraft.attachment?.name ?? null,
-        attachment_duration: currentDraft.attachment?.durationSec ?? null,
-      }),
-    });
-
-    const json = await res.json();
-    if (!res.ok) {
-      throw new Error(json?.error || 'Impossible d’enregistrer le message.');
+      if (trimmedText) {
+        await sendMessageToApi(convId, activeSession.access_token, {
+          message_type: 'text',
+          content: trimmedText,
+        });
+      }
+    } else if (trimmedText) {
+      await sendMessageToApi(convId, activeSession.access_token, {
+        message_type: 'text',
+        content: trimmedText,
+      });
     }
 
     await clearDraft();
@@ -567,6 +632,7 @@ export default function PublicSlugProfileScreen() {
       pathname: '/chat/[id]',
       params: {
         id: profile.id,
+        conversationId: convId,
         name: profile.full_name,
         verified: profile.is_verified ? '1' : '0',
       },
@@ -585,7 +651,7 @@ export default function PublicSlugProfileScreen() {
     const hasText = draft.text.trim().length > 0;
     const hasFile = Boolean(draft.attachment);
     if (!hasText && !hasFile) {
-      setErrorMessage('Saisissez un message ou joignez un fichier / une note vocale.');
+      setErrorMessage('Saisissez un message, joignez une image ou enregistrez une note vocale.');
       return;
     }
 
@@ -651,16 +717,18 @@ export default function PublicSlugProfileScreen() {
     let createdSession: StoredSession | null = null;
 
     try {
+      const fullName = `${draft.firstName.trim()} ${draft.lastName.trim()}`.trim();
       const regRes = await fetch(`${API_BASE_URL}/auth`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          action: 'register_client',
+          action: 'register',
+          full_name: fullName,
           first_name: draft.firstName.trim(),
           last_name: draft.lastName.trim(),
-          full_name: `${draft.firstName.trim()} ${draft.lastName.trim()}`.trim(),
           contact: draft.contact.trim(),
           accepted_terms: true,
+          account_type: 'private',
           email: cleanEmail,
           password: draft.password,
         }),
@@ -678,62 +746,39 @@ export default function PublicSlugProfileScreen() {
           user: regJson.user,
           profile: regJson.profile ?? null,
         };
-        setSession(createdSession);
-        await AsyncStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(createdSession));
-      }
-
-      const multipart = new FormData();
-      multipart.append('action', 'complete_first_contact');
-      multipart.append('target_profile_id', profile.id);
-      multipart.append('first_name', draft.firstName.trim());
-      multipart.append('last_name', draft.lastName.trim());
-      multipart.append('contact', draft.contact.trim());
-      multipart.append('email', cleanEmail);
-      multipart.append('message_text', draft.text.trim());
-      if (createdSession?.access_token) {
-        multipart.append('access_token', createdSession.access_token);
-      }
-      if (draft.attachment) {
-        multipart.append('file', {
-          uri: draft.attachment.uri,
-          name: draft.attachment.name,
-          type: draft.attachment.mimeType,
-        } as any);
-        multipart.append('attachment_kind', draft.attachment.kind);
-        if (draft.attachment.durationSec) {
-          multipart.append('attachment_duration', String(draft.attachment.durationSec));
+      } else {
+        const loginRes = await fetch(`${API_BASE_URL}/auth`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'login',
+            email: cleanEmail,
+            password: draft.password,
+          }),
+        });
+        const loginJson = await loginRes.json();
+        if (loginRes.ok && loginJson?.access_token && loginJson?.user) {
+          createdSession = {
+            access_token: loginJson.access_token,
+            refresh_token: loginJson.refresh_token,
+            user: loginJson.user,
+            profile: loginJson.profile ?? null,
+          };
         }
       }
 
-      const headers: Record<string, string> = {};
-      if (createdSession?.access_token) {
-        headers.Authorization = `Bearer ${createdSession.access_token}`;
-      }
-
-      const msgRes = await fetch(`${API_BASE_URL}/chat`, {
-        method: 'POST',
-        headers,
-        body: multipart,
-      });
-      const msgJson = await msgRes.json();
-      if (!msgRes.ok) {
-        throw new Error(
-          msgJson?.error ||
-            'Compte créé, mais l’enregistrement du message a échoué. Vous pouvez réessayer.'
+      if (!createdSession?.access_token) {
+        setModalStep('login');
+        setStatusMessage(
+          'Compte créé. Connectez-vous ou confirmez votre email pour envoyer votre brouillon.'
         );
+        return;
       }
 
-      await clearDraft();
-      await cleanupAudio();
-      setModalVisible(false);
-      router.push({
-        pathname: '/chat/[id]',
-        params: {
-          id: profile.id,
-          name: profile.full_name,
-          verified: profile.is_verified ? '1' : '0',
-        },
-      });
+      setSession(createdSession);
+      await AsyncStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(createdSession));
+
+      await sendMessageAsAuthenticatedUser(createdSession, draft);
     } catch (e: any) {
       setModalStep('compose');
       if (createdSession?.access_token) {
@@ -785,7 +830,14 @@ export default function PublicSlugProfileScreen() {
       setModalStep('compose');
 
       if (draft.text.trim() || draft.attachment) {
-        await sendMessageAsAuthenticatedUser(loggedSession, draft);
+        try {
+          await sendMessageAsAuthenticatedUser(loggedSession, draft);
+        } catch (sendErr: any) {
+          setRetryAvailable(true);
+          setErrorMessage(
+            `${sendErr?.message || 'Erreur lors de l’envoi du message.'} Vous êtes connecté et votre brouillon est conservé.`
+          );
+        }
       }
     } catch (e: any) {
       setErrorMessage(e?.message || 'Identifiants invalides.');
@@ -863,7 +915,6 @@ export default function PublicSlugProfileScreen() {
         </View>
       </ScrollView>
 
-      {/* POPUP PLEIN ÉCRAN DE MESSAGE / INSCRIPTION */}
       <Modal
         visible={modalVisible}
         animationType="slide"
@@ -935,18 +986,10 @@ export default function PublicSlugProfileScreen() {
                   <View style={styles.mediaActionsRow}>
                     <TouchableOpacity
                       style={styles.mediaBtn}
-                      onPress={() => handlePickMedia('images')}
+                      onPress={handlePickImage}
                     >
                       <Ionicons name="image-outline" size={18} color="#93C5FD" />
-                      <Text style={styles.mediaBtnText}>Photo</Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      style={styles.mediaBtn}
-                      onPress={() => handlePickMedia('videos')}
-                    >
-                      <Ionicons name="videocam-outline" size={18} color="#93C5FD" />
-                      <Text style={styles.mediaBtnText}>Vidéo</Text>
+                      <Text style={styles.mediaBtnText}>Image</Text>
                     </TouchableOpacity>
 
                     {!isRecording ? (
@@ -977,7 +1020,7 @@ export default function PublicSlugProfileScreen() {
                           {draft.attachment.name}
                         </Text>
                         <Text style={styles.attachmentMeta}>
-                          {draft.attachment.kind.toUpperCase()}
+                          {draft.attachment.kind === 'audio' ? 'VOCAL' : 'IMAGE'}
                           {typeof draft.attachment.durationSec === 'number'
                             ? ` • ${formatDuration(draft.attachment.durationSec)}`
                             : ''}
@@ -1234,7 +1277,6 @@ export default function PublicSlugProfileScreen() {
         </SafeAreaView>
       </Modal>
 
-      {/* LECTURE DES CONDITIONS D'UTILISATION AVEC RETOUR EXACT AU POPUP */}
       <Modal
         visible={termsVisible}
         animationType="slide"
