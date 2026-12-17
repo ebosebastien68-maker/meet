@@ -14,7 +14,8 @@ import {
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { API_BASE_URL } from '../../lib/api';
+import { API_BASE_URL } from '../lib/api';
+
 
 interface SlugProfile {
   id: string;
