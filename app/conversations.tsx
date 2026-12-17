@@ -1,4 +1,4 @@
-// app/conversations.tsx (Icône Amis — Liste des conversations temps réel)
+// app/conversations.tsx
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   StyleSheet,
@@ -24,8 +24,6 @@ interface ConversationItem {
   id: string;
   last_message_at: string;
   unread_count: number;
-  other_user_id?: string;
-  other_user_online?: boolean;
   contact: {
     id: string;
     full_name: string;
@@ -39,7 +37,7 @@ interface ConversationItem {
     type?: 'text' | 'image' | 'audio';
     content: string;
     sender_id: string;
-    is_read?: boolean;
+    is_read: boolean;
     created_at: string;
   } | null;
 }
@@ -107,90 +105,46 @@ export default function ConversationsScreen() {
       });
       socketRef.current = socket;
 
-      socket.on('presence:list', (payload: { online_user_ids?: string[] }) => {
-        if (!Array.isArray(payload?.online_user_ids)) return;
-        const onlineSet = new Set(payload.online_user_ids);
+      socket.on('presence:list', (payload: { online_user_ids: string[] }) => {
+        const onlineSet = new Set(payload.online_user_ids ?? []);
         setConversations((prev) =>
-          prev.map((conv) => {
-            const targetId = conv.contact?.id || conv.other_user_id;
-            if (!targetId) return conv;
-            const isOnline = onlineSet.has(targetId);
-            return {
-              ...conv,
-              other_user_online: isOnline,
-              contact: conv.contact ? { ...conv.contact, is_online: isOnline } : null,
-            };
-          })
+          prev.map((conv) =>
+            conv.contact
+              ? { ...conv, contact: { ...conv.contact, is_online: onlineSet.has(conv.contact.id) } }
+              : conv
+          )
         );
       });
 
-      socket.on(
-        'presence:update',
-        (payload: { user_id?: string; is_online?: boolean }) => {
-          if (!payload?.user_id) return;
-          const isOnline = Boolean(payload.is_online);
-          setConversations((prev) =>
-            prev.map((conv) => {
-              const targetId = conv.contact?.id || conv.other_user_id;
-              if (targetId !== payload.user_id) return conv;
-              return {
-                ...conv,
-                other_user_online: isOnline,
-                contact: conv.contact ? { ...conv.contact, is_online: isOnline } : null,
-              };
-            })
-          );
-        }
-      );
+      socket.on('presence:update', (payload: { user_id: string; is_online: boolean }) => {
+        setConversations((prev) =>
+          prev.map((conv) =>
+            conv.contact && conv.contact.id === payload.user_id
+              ? { ...conv, contact: { ...conv.contact, is_online: payload.is_online } }
+              : conv
+          )
+        );
+      });
 
-      socket.on(
-        'conversation:updated',
-        (payload: { conversation_id?: string; last_message?: ConversationItem['last_message'] }) => {
-          if (!payload?.conversation_id) return;
-          setConversations((prev) => {
-            const exists = prev.some((c) => c.id === payload.conversation_id);
-            if (!exists) {
-              loadConversations(true);
-              return prev;
-            }
-            const updated = prev.map((c) =>
-              c.id === payload.conversation_id
-                ? {
-                    ...c,
-                    last_message: payload.last_message ?? c.last_message,
-                    last_message_at: payload.last_message?.created_at ?? new Date().toISOString(),
-                    unread_count: (c.unread_count ?? 0) + 1,
-                  }
-                : c
-            );
-            return updated.sort(
-              (a, b) =>
-                new Date(b.last_message_at).getTime() - new Date(a.last_message_at).getTime()
-            );
-          });
-        }
-      );
-
-      socket.on('message:new', (msg: any) => {
-        if (!msg?.conversation_id) return;
+      socket.on('conversation:updated', (payload: { conversation_id: string; last_message: any }) => {
         setConversations((prev) => {
-          const exists = prev.some((c) => c.id === msg.conversation_id);
+          const exists = prev.some((c) => c.id === payload.conversation_id);
           if (!exists) {
             loadConversations(true);
             return prev;
           }
-          const updated = prev.map((c) =>
-            c.id === msg.conversation_id
+          const updated = prev.map((conv) =>
+            conv.id === payload.conversation_id
               ? {
-                  ...c,
-                  last_message: msg,
-                  last_message_at: msg.created_at ?? new Date().toISOString(),
+                  ...conv,
+                  last_message: payload.last_message,
+                  last_message_at: payload.last_message?.created_at ?? new Date().toISOString(),
+                  unread_count: (conv.unread_count ?? 0) + 1,
                 }
-              : c
+              : conv
           );
           return updated.sort(
-            (a, b) =>
-              new Date(b.last_message_at).getTime() - new Date(a.last_message_at).getTime()
+            (a, b) => new Date(b.last_message_at).getTime() - new Date(a.last_message_at).getTime()
           );
         });
       });
@@ -210,7 +164,7 @@ export default function ConversationsScreen() {
 
   const formatPreview = (item: ConversationItem) => {
     if (!item.last_message) return 'Démarrer la discussion';
-    const msgType = item.last_message.message_type || item.last_message.type || 'text';
+    const msgType = item.last_message.message_type || item.last_message.type;
     if (msgType === 'image') return 'Photo envoyée';
     if (msgType === 'audio') return 'Note vocale';
     return item.last_message.content;
@@ -220,7 +174,6 @@ export default function ConversationsScreen() {
     const contact = item.contact;
     if (!contact) return null;
 
-    const isOnline = Boolean(contact.is_online || item.other_user_online);
     const initials = contact.full_name
       .split(' ')
       .map((p) => p[0])
@@ -250,7 +203,7 @@ export default function ConversationsScreen() {
           ) : (
             <Text style={styles.avatarText}>{initials || 'U'}</Text>
           )}
-          {isOnline && <View style={styles.onlineDot} />}
+          {contact.is_online && <View style={styles.onlineDot} />}
         </View>
 
         <View style={styles.convBody}>
