@@ -1,4 +1,4 @@
-// app/u/[slug].tsx — Page publique accessible via /u/<slug>
+// app/u/[slug].tsx  Page publique accessible via /u/<slug>
 import React, { useEffect, useState } from 'react';
 import {
   StyleSheet,
