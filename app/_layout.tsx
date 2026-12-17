@@ -59,6 +59,14 @@ export default function RootLayout() {
         const socket = io(API_BASE_URL, {
           auth: { token: session.access_token },
           transports: ['websocket', 'polling'],
+          reconnection: true,
+          reconnectionAttempts: Infinity,
+          reconnectionDelay: 2000,
+        });
+
+        socket.on('connect', () => {
+          lastPingRef.current = Date.now();
+          socket.emit('heartbeat');
         });
 
         socketRef.current = socket;
@@ -76,7 +84,11 @@ export default function RootLayout() {
 
     const sub = AppState.addEventListener('change', (state: AppStateStatus) => {
       if (state === 'active') {
-        pingPresence();
+        if (!socketRef.current?.connected) {
+          connectSocket();
+        } else {
+          pingPresence();
+        }
       }
     });
 
