@@ -35,9 +35,6 @@ const CARD_GAP = 14;
 const MAX_CONTENT_WIDTH = 1400;
 const MIN_CARD_WIDTH = 320;
 
-// À REMPLACER par ton vrai nom de domaine (utilisé pour le lien de partage sur mobile)
-const PUBLIC_BASE_URL = 'https://TON-DOMAINE.com';
-
 type ObjectiveCategory = 'business' | 'love' | 'friendship';
 type AccountType = 'public' | 'private';
 
@@ -174,15 +171,18 @@ export default function IndexScreen() {
   const { width: windowWidth } = useWindowDimensions();
   const [listWidth, setListWidth] = useState<number>(0);
   const contentWidth = listWidth || windowWidth;
-  const numColumns = Math.max(
+  const maxColumns = Math.max(
     1,
     Math.floor((contentWidth - LIST_PADDING * 2 + CARD_GAP) / (MIN_CARD_WIDTH + CARD_GAP))
   );
+
+  const [profiles, setProfiles] = useState<PublicProfile[]>([]);
+
+  // Pas plus de colonnes que de profils, pour que les cartes remplissent toute la largeur
+  const numColumns = Math.max(1, Math.min(maxColumns, profiles.length || 1));
   const cardWidth = Math.floor(
     (contentWidth - LIST_PADDING * 2 - CARD_GAP * (numColumns - 1)) / numColumns
   );
-
-  const [profiles, setProfiles] = useState<PublicProfile[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [searching, setSearching] = useState<boolean>(false);
   const [refreshing, setRefreshing] = useState<boolean>(false);
@@ -444,31 +444,33 @@ export default function IndexScreen() {
     const baseUrl =
       Platform.OS === 'web' && typeof window !== 'undefined'
         ? window.location.origin
-        : PUBLIC_BASE_URL;
+        : API_BASE_URL;
     const shareUrl = `${baseUrl}/${slugCode}`;
+    const shareIntro = `Découvrez le profil de ${target.full_name} pour répondre à son objectif :`;
+    const shareMessage = `${shareIntro} ${shareUrl}`;
 
     if (Platform.OS === 'web') {
       try {
         const nav: any = navigator;
         if (nav.share) {
-          await nav.share({ title: target.full_name, url: shareUrl });
+          await nav.share({ title: target.full_name, text: shareIntro, url: shareUrl });
           return;
         }
         if (nav.clipboard) {
-          await nav.clipboard.writeText(shareUrl);
-          window.alert(`Lien copié : ${shareUrl}`);
+          await nav.clipboard.writeText(shareMessage);
+          window.alert(`Message copié :\n${shareMessage}`);
           return;
         }
       } catch {
         // Ignorer
       }
-      window.alert(shareUrl);
+      window.alert(shareMessage);
       return;
     }
 
     try {
       await Share.share({
-        message: `Découvrez le profil de ${target.full_name} : ${shareUrl}`,
+        message: shareMessage,
         url: shareUrl,
       });
     } catch {
