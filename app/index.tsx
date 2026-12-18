@@ -4,7 +4,6 @@ import {
   StyleSheet,
   Text,
   View,
-  FlatList,
   TouchableOpacity,
   ActivityIndicator,
   RefreshControl,
@@ -19,7 +18,6 @@ import {
   Image,
   Linking,
   Share,
-  useWindowDimensions,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
@@ -167,22 +165,8 @@ function RenderVerifiedLinksText({
 export default function IndexScreen() {
   const router = useRouter();
 
-  // Calcul dynamique des colonnes et de la largeur des cartes selon l'écran
-  const { width: windowWidth } = useWindowDimensions();
-  const [listWidth, setListWidth] = useState<number>(0);
-  const contentWidth = listWidth || windowWidth;
-  const maxColumns = Math.max(
-    1,
-    Math.floor((contentWidth - LIST_PADDING * 2 + CARD_GAP) / (MIN_CARD_WIDTH + CARD_GAP))
-  );
-
   const [profiles, setProfiles] = useState<PublicProfile[]>([]);
 
-  // Pas plus de colonnes que de profils, pour que les cartes remplissent toute la largeur
-  const numColumns = Math.max(1, Math.min(maxColumns, profiles.length || 1));
-  const cardWidth = Math.floor(
-    (contentWidth - LIST_PADDING * 2 - CARD_GAP * (numColumns - 1)) / numColumns
-  );
   const [loading, setLoading] = useState<boolean>(true);
   const [searching, setSearching] = useState<boolean>(false);
   const [refreshing, setRefreshing] = useState<boolean>(false);
@@ -829,7 +813,7 @@ export default function IndexScreen() {
     const accent = cat?.color ?? '#3B82F6';
 
     return (
-      <View style={[styles.item, { width: cardWidth }]}>
+      <View style={styles.item}>
         <View style={styles.itemHeader}>
           <TouchableOpacity
             style={[styles.itemAvatar, { borderColor: accent }]}
@@ -1141,15 +1125,9 @@ export default function IndexScreen() {
           </TouchableOpacity>
         </View>
       ) : (
-        <View style={{ flex: 1 }} onLayout={(e) => setListWidth(e.nativeEvent.layout.width)}>
-        <FlatList
-          key={`cols-${numColumns}`}
-          numColumns={numColumns}
-          columnWrapperStyle={numColumns > 1 ? { gap: CARD_GAP } : undefined}
-          data={profiles}
-          keyExtractor={(item) => item.id}
-          renderItem={renderProfileCard}
-          contentContainerStyle={styles.listContainer}
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={styles.gridContainer}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -1163,8 +1141,9 @@ export default function IndexScreen() {
               tintColor="#3B82F6"
             />
           }
-          ListEmptyComponent={
-            <View style={styles.centerState}>
+        >
+          {profiles.length === 0 ? (
+            <View style={[styles.centerState, { width: '100%' }]}>
               <Ionicons name="people-outline" size={44} color="#64748B" />
               <Text style={styles.stateText}>
                 {searchQuery.trim()
@@ -1172,9 +1151,12 @@ export default function IndexScreen() {
                   : 'Aucun compte public ne correspond à ce filtre.'}
               </Text>
             </View>
-          }
-        />
-        </View>
+          ) : (
+            profiles.map((item) => (
+              <React.Fragment key={item.id}>{renderProfileCard({ item })}</React.Fragment>
+            ))
+          )}
+        </ScrollView>
       )}
 
       {/* MODALE PROFIL AGRANDI */}
@@ -2004,9 +1986,13 @@ const styles = StyleSheet.create({
     padding: LIST_PADDING,
     paddingBottom: 36,
   },
+  gridContainer: {
+    paddingBottom: 36,
+  },
   item: {
+    width: '100%',
     paddingVertical: 22,
-    paddingHorizontal: 4,
+    paddingHorizontal: 18,
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(148, 163, 184, 0.16)',
   },
