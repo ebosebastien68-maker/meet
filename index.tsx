@@ -1,5 +1,5 @@
-// app/index.tsx (En ligne, Recherche réseau, Partage par slug, Signalement 3x, Badge non lus, Cartes adaptatives)
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+// app/index.tsx (En ligne, Recherche réseau, Partage par slug, Signalement 3x, Badge non lus)
+import React, { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import {
   StyleSheet,
   Text,
@@ -28,12 +28,10 @@ import { API_BASE_URL } from '../lib/api';
 
 const SESSION_STORAGE_KEY = '@new_relation_user_session';
 const SEARCH_DEBOUNCE_MS = 350;
-
-// Mise en page adaptative des cartes
-const LIST_PADDING = 16;
-const CARD_GAP = 14;
-const MAX_CONTENT_WIDTH = 1400;
-const MIN_CARD_WIDTH = 320;
+const GRID_HORIZONTAL_PADDING = 16;
+const GRID_GAP = 14;
+const MIN_CARD_WIDTH = 330;
+const MAX_CONTAINER_WIDTH = 1360;
 
 type ObjectiveCategory = 'business' | 'love' | 'friendship';
 type AccountType = 'public' | 'private';
@@ -166,16 +164,26 @@ function RenderVerifiedLinksText({
 
 export default function IndexScreen() {
   const router = useRouter();
+  const { width: windowWidth } = useWindowDimensions();
 
-  // Calcul dynamique des colonnes et de la largeur des cartes selon l'écran
-  const { width: screenWidth } = useWindowDimensions();
-  const contentWidth = Math.min(screenWidth, MAX_CONTENT_WIDTH);
-  const numColumns = Math.max(
-    1,
-    Math.floor((contentWidth - LIST_PADDING * 2 + CARD_GAP) / (MIN_CARD_WIDTH + CARD_GAP))
-  );
-  const cardWidth =
-    (contentWidth - LIST_PADDING * 2 - CARD_GAP * (numColumns - 1)) / numColumns;
+  const gridLayout = useMemo(() => {
+    const containerWidth = Math.min(windowWidth, MAX_CONTAINER_WIDTH);
+    const usableWidth = Math.max(280, containerWidth - GRID_HORIZONTAL_PADDING * 2);
+    const numColumns = Math.max(
+      1,
+      Math.floor((usableWidth + GRID_GAP) / (MIN_CARD_WIDTH + GRID_GAP))
+    );
+    const cardWidth =
+      numColumns === 1
+        ? usableWidth
+        : (usableWidth - GRID_GAP * (numColumns - 1)) / numColumns;
+
+    return {
+      containerWidth,
+      numColumns,
+      cardWidth,
+    };
+  }, [windowWidth]);
 
   const [profiles, setProfiles] = useState<PublicProfile[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -383,7 +391,6 @@ export default function IndexScreen() {
     }, [syncSessionFromStorage, loadProfiles, selectedCategory, searchQuery])
   );
 
-  // Requête réseau debounced à chaque changement de recherche ou de catégorie
   useEffect(() => {
     if (!hasMountedRef.current) {
       hasMountedRef.current = true;
@@ -801,7 +808,7 @@ export default function IndexScreen() {
     const isNew = isRecentProfile(item.created_at);
 
     return (
-      <View style={[styles.card, { width: cardWidth }]}>
+      <View style={[styles.card, { width: gridLayout.cardWidth }]}>
         <View style={styles.cardHeader}>
           <TouchableOpacity
             style={styles.avatar}
@@ -1121,13 +1128,18 @@ export default function IndexScreen() {
         </View>
       ) : (
         <FlatList
-          key={`cols-${numColumns}`}
-          numColumns={numColumns}
-          columnWrapperStyle={numColumns > 1 ? { gap: CARD_GAP } : undefined}
+          key={`grid-${gridLayout.numColumns}`}
           data={profiles}
           keyExtractor={(item) => item.id}
+          numColumns={gridLayout.numColumns}
+          columnWrapperStyle={
+            gridLayout.numColumns > 1 ? { gap: GRID_GAP } : undefined
+          }
           renderItem={renderProfileCard}
-          contentContainerStyle={styles.listContainer}
+          contentContainerStyle={[
+            styles.listContainer,
+            { maxWidth: gridLayout.containerWidth },
+          ]}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -1978,9 +1990,8 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   listContainer: {
-    padding: LIST_PADDING,
+    padding: GRID_HORIZONTAL_PADDING,
     paddingBottom: 36,
-    maxWidth: MAX_CONTENT_WIDTH,
     width: '100%',
     alignSelf: 'center',
   },
@@ -1988,7 +1999,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#0D1B4B',
     borderRadius: 16,
     padding: 16,
-    marginBottom: CARD_GAP,
+    marginBottom: GRID_GAP,
     borderWidth: 1,
     borderColor: 'rgba(59, 130, 246, 0.25)',
   },
