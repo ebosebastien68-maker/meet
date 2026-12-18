@@ -826,11 +826,13 @@ export default function IndexScreen() {
     const showAvatarImage = Boolean(item.avatar_url && !failedAvatars[item.id]);
     const isNew = isRecentProfile(item.created_at);
 
+    const accent = cat?.color ?? '#3B82F6';
+
     return (
-      <View style={[styles.card, { width: cardWidth }]}>
-        <View style={styles.cardHeader}>
+      <View style={[styles.item, { width: cardWidth }]}>
+        <View style={styles.itemHeader}>
           <TouchableOpacity
-            style={styles.avatar}
+            style={[styles.itemAvatar, { borderColor: accent }]}
             activeOpacity={0.85}
             onPress={() => setExpandedProfile(item)}
           >
@@ -853,7 +855,7 @@ export default function IndexScreen() {
 
           <View style={styles.identityBlock}>
             <View style={styles.nameRow}>
-              <Text style={styles.fullName} numberOfLines={1}>
+              <Text style={styles.itemName} numberOfLines={1}>
                 {item.full_name}
               </Text>
               {item.is_verified && (
@@ -871,94 +873,87 @@ export default function IndexScreen() {
               )}
             </View>
 
-            <View style={styles.metaRow}>
+            <View style={styles.itemMetaRow}>
               {cat && (
-                <View style={[styles.categoryBadge, { backgroundColor: cat.bg }]}>
-                  <Ionicons name={cat.icon} size={13} color={cat.color} />
-                  <Text style={[styles.categoryText, { color: cat.color }]}>{cat.label}</Text>
-                </View>
+                <>
+                  <Ionicons name={cat.icon} size={14} color={cat.color} />
+                  <Text style={[styles.itemCategory, { color: cat.color }]}>{cat.label}</Text>
+                </>
               )}
-              {item.is_online && (
-                <Text style={styles.onlineLabelText}>En ligne</Text>
-              )}
+              {item.is_online && <Text style={styles.onlineLabelText}>• En ligne</Text>}
             </View>
           </View>
 
-          <View style={styles.topRightIcons}>
-            <TouchableOpacity
-              style={styles.miniIconBtn}
-              accessibilityLabel="Partager le profil"
-              onPress={() => handleShareProfile(item)}
-            >
-              <Ionicons name="share-social-outline" size={17} color="#93C5FD" />
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.miniIconBtn}
-              accessibilityLabel="Signaler"
-              onPress={() => handleReportProfile(item)}
-            >
-              <Ionicons name="flag-outline" size={17} color="#FCA5A5" />
-            </TouchableOpacity>
-          </View>
+          <TouchableOpacity
+            style={styles.ghostBtn}
+            accessibilityLabel="Partager le profil"
+            onPress={() => handleShareProfile(item)}
+          >
+            <Ionicons name="share-social-outline" size={19} color="#93C5FD" />
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.ghostBtn}
+            accessibilityLabel="Signaler"
+            onPress={() => handleReportProfile(item)}
+          >
+            <Ionicons name="flag-outline" size={18} color="#94A3B8" />
+          </TouchableOpacity>
         </View>
 
-        <View style={styles.objectiveBox}>
-          <Text style={styles.objectiveLabel}>OBJECTIF</Text>
+        <View style={[styles.itemObjective, { borderLeftColor: accent }]}>
           <RenderVerifiedLinksText
             text={item.objective_description || 'Aucune description renseignée.'}
             isAuthorVerified={item.is_verified}
-            textStyle={styles.objectiveDescription}
+            textStyle={styles.itemObjectiveText}
           />
         </View>
 
-        <View style={styles.socialBar}>
-          <View style={styles.socialLeftGroup}>
+        <View style={styles.itemFooter}>
+          <View style={styles.itemStats}>
+            <View style={styles.statBtn}>
+              <TouchableOpacity
+                accessibilityLabel="Aimer"
+                onPress={() => handleToggleLike(item)}
+              >
+                <Ionicons
+                  name={item.liked_by_me ? 'heart' : 'heart-outline'}
+                  size={22}
+                  color={item.liked_by_me ? '#EC4899' : '#94A3B8'}
+                />
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => openInteractionsModal(item, 'likes')}>
+                <Text style={styles.statText}>{item.likes_count || 0}</Text>
+              </TouchableOpacity>
+            </View>
+
             <TouchableOpacity
-              style={styles.socialActionBtn}
-              onPress={() => handleToggleLike(item)}
+              style={styles.statBtn}
+              accessibilityLabel="Commentaires"
+              onPress={() => openInteractionsModal(item, 'comments')}
             >
-              <Ionicons
-                name={item.liked_by_me ? 'heart' : 'heart-outline'}
-                size={20}
-                color={item.liked_by_me ? '#EC4899' : '#94A3B8'}
-              />
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => openInteractionsModal(item, 'likes')}>
-              <Text style={styles.socialCountText}>
-                {item.likes_count || 0} {item.likes_count > 1 ? 'likes' : 'like'}
-              </Text>
+              <Ionicons name="chatbubble-outline" size={20} color="#94A3B8" />
+              <Text style={styles.statText}>{item.comments_count || 0}</Text>
             </TouchableOpacity>
           </View>
 
-          <TouchableOpacity
-            style={styles.socialActionBtn}
-            onPress={() => openInteractionsModal(item, 'comments')}
-          >
-            <Ionicons name="chatbubble-outline" size={18} color="#94A3B8" />
-            <Text style={styles.socialCountText}>
-              {item.comments_count || 0} {item.comments_count > 1 ? 'commentaires' : 'commentaire'}
-            </Text>
-          </TouchableOpacity>
-        </View>
+          <View style={styles.itemActions}>
+            <TouchableOpacity
+              style={styles.ghostBtn}
+              accessibilityLabel="Agrandir le profil"
+              onPress={() => setExpandedProfile(item)}
+            >
+              <Ionicons name="expand-outline" size={19} color="#CBD5E1" />
+            </TouchableOpacity>
 
-        <View style={styles.cardButtonsRow}>
-          <TouchableOpacity
-            style={styles.detailsButton}
-            activeOpacity={0.85}
-            onPress={() => setExpandedProfile(item)}
-          >
-            <Ionicons name="expand-outline" size={17} color="#CBD5E1" />
-            <Text style={styles.detailsButtonText}>Agrandir</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.messageButton, { flex: 1 }]}
-            activeOpacity={0.85}
-            onPress={() => handleOpenChat(item)}
-          >
-            <Ionicons name="chatbubble-ellipses" size={18} color="#FFFFFF" />
-            <Text style={styles.messageButtonText}>Messagerie</Text>
-          </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.itemMessageBtn}
+              activeOpacity={0.85}
+              onPress={() => handleOpenChat(item)}
+            >
+              <Ionicons name="chatbubble-ellipses" size={17} color="#FFFFFF" />
+              <Text style={styles.itemMessageText}>Message</Text>
+            </TouchableOpacity>
+          </View>
         </View>
       </View>
     );
@@ -2008,6 +2003,102 @@ const styles = StyleSheet.create({
   listContainer: {
     padding: LIST_PADDING,
     paddingBottom: 36,
+  },
+  item: {
+    paddingVertical: 22,
+    paddingHorizontal: 4,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(148, 163, 184, 0.16)',
+  },
+  itemHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  itemAvatar: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    borderWidth: 2,
+    backgroundColor: 'rgba(59, 130, 246, 0.18)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 14,
+    position: 'relative',
+  },
+  itemName: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#FFFFFF',
+    letterSpacing: -0.2,
+    flexShrink: 1,
+  },
+  itemMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 4,
+  },
+  itemCategory: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  ghostBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  itemObjective: {
+    marginTop: 16,
+    paddingLeft: 14,
+    borderLeftWidth: 3,
+  },
+  itemObjectiveText: {
+    fontSize: 15,
+    lineHeight: 23,
+    color: '#E2E8F0',
+  },
+  itemFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 18,
+  },
+  itemStats: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 18,
+  },
+  statBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 4,
+  },
+  statText: {
+    color: '#94A3B8',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  itemActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  itemMessageBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#3B82F6',
+    borderRadius: 999,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+  },
+  itemMessageText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
   },
   card: {
     backgroundColor: '#0D1B4B',
