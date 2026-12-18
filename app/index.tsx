@@ -1,4 +1,4 @@
-// app/index.tsx (En ligne, Recherche réseau, Partage par slug, Signalement 3x, Badge non lus)
+// app/index.tsx (En ligne, Recherche réseau, Partage par slug, Signalement 3x, Badge non lus, Cartes adaptatives)
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   StyleSheet,
@@ -19,6 +19,7 @@ import {
   Image,
   Linking,
   Share,
+  useWindowDimensions,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
@@ -27,6 +28,15 @@ import { API_BASE_URL } from '../lib/api';
 
 const SESSION_STORAGE_KEY = '@new_relation_user_session';
 const SEARCH_DEBOUNCE_MS = 350;
+
+// Mise en page adaptative des cartes
+const LIST_PADDING = 16;
+const CARD_GAP = 14;
+const MAX_CONTENT_WIDTH = 1400;
+const MIN_CARD_WIDTH = 320;
+
+// À REMPLACER par ton vrai nom de domaine (utilisé pour le lien de partage sur mobile)
+const PUBLIC_BASE_URL = 'https://TON-DOMAINE.com';
 
 type ObjectiveCategory = 'business' | 'love' | 'friendship';
 type AccountType = 'public' | 'private';
@@ -159,6 +169,18 @@ function RenderVerifiedLinksText({
 
 export default function IndexScreen() {
   const router = useRouter();
+
+  // Calcul dynamique des colonnes et de la largeur des cartes selon l'écran
+  const { width: windowWidth } = useWindowDimensions();
+  const [listWidth, setListWidth] = useState<number>(0);
+  const contentWidth = listWidth || windowWidth;
+  const numColumns = Math.max(
+    1,
+    Math.floor((contentWidth - LIST_PADDING * 2 + CARD_GAP) / (MIN_CARD_WIDTH + CARD_GAP))
+  );
+  const cardWidth = Math.floor(
+    (contentWidth - LIST_PADDING * 2 - CARD_GAP * (numColumns - 1)) / numColumns
+  );
 
   const [profiles, setProfiles] = useState<PublicProfile[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -418,12 +440,31 @@ export default function IndexScreen() {
   };
 
   const handleShareProfile = async (target: PublicProfile) => {
-    const slugCode = target.slug || target.id.slice(0, 8);
+    const slugCode = target.slug || target.id;
     const baseUrl =
       Platform.OS === 'web' && typeof window !== 'undefined'
         ? window.location.origin
-        : API_BASE_URL;
-    const shareUrl = `${baseUrl}/u/${slugCode}`;
+        : PUBLIC_BASE_URL;
+    const shareUrl = `${baseUrl}/${slugCode}`;
+
+    if (Platform.OS === 'web') {
+      try {
+        const nav: any = navigator;
+        if (nav.share) {
+          await nav.share({ title: target.full_name, url: shareUrl });
+          return;
+        }
+        if (nav.clipboard) {
+          await nav.clipboard.writeText(shareUrl);
+          window.alert(`Lien copié : ${shareUrl}`);
+          return;
+        }
+      } catch {
+        // Ignorer
+      }
+      window.alert(shareUrl);
+      return;
+    }
 
     try {
       await Share.share({
@@ -784,7 +825,7 @@ export default function IndexScreen() {
     const isNew = isRecentProfile(item.created_at);
 
     return (
-      <View style={styles.card}>
+      <View style={[styles.card, { width: cardWidth }]}>
         <View style={styles.cardHeader}>
           <TouchableOpacity
             style={styles.avatar}
@@ -1103,7 +1144,11 @@ export default function IndexScreen() {
           </TouchableOpacity>
         </View>
       ) : (
+        <View style={{ flex: 1 }} onLayout={(e) => setListWidth(e.nativeEvent.layout.width)}>
         <FlatList
+          key={`cols-${numColumns}`}
+          numColumns={numColumns}
+          columnWrapperStyle={numColumns > 1 ? { gap: CARD_GAP } : undefined}
           data={profiles}
           keyExtractor={(item) => item.id}
           renderItem={renderProfileCard}
@@ -1132,6 +1177,7 @@ export default function IndexScreen() {
             </View>
           }
         />
+        </View>
       )}
 
       {/* MODALE PROFIL AGRANDI */}
@@ -1958,17 +2004,14 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   listContainer: {
-    padding: 16,
+    padding: LIST_PADDING,
     paddingBottom: 36,
-    maxWidth: 720,
-    width: '100%',
-    alignSelf: 'center',
   },
   card: {
     backgroundColor: '#0D1B4B',
     borderRadius: 16,
     padding: 16,
-    marginBottom: 14,
+    marginBottom: CARD_GAP,
     borderWidth: 1,
     borderColor: 'rgba(59, 130, 246, 0.25)',
   },
