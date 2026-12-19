@@ -423,7 +423,7 @@ export default function ProfileScreen() {
   const handleShareMyProfile = async () => {
     const url = buildPublicUrl();
     if (!url || !profileData) return;
-    const intro = `Découvrez mon profil sur MIVO pour répondre à mon objectif :`;
+    const intro = `Découvrez mon profil sur MEET pour répondre à mon objectif :`;
     const message = `${intro} ${url}`;
 
     if (Platform.OS === 'web') {
