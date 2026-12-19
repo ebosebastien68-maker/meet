@@ -15,6 +15,7 @@ import {
   TextInput,
   KeyboardAvoidingView,
   Platform,
+  Share,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
@@ -27,15 +28,54 @@ const SESSION_STORAGE_KEY = '@new_relation_user_session';
 const DRAFT_STORAGE_PREFIX = '@new_relation_slug_draft:';
 const MAX_VOICE_SECONDS = 120;
 
+type ObjectiveCategory = 'business' | 'love' | 'friendship';
+
+const CATEGORY_CONFIG: Record<
+  ObjectiveCategory,
+  { label: string; icon: keyof typeof Ionicons.glyphMap; color: string }
+> = {
+  business: { label: 'Affaires', icon: 'briefcase-outline', color: '#F59E0B' },
+  love: { label: 'Amour', icon: 'heart-outline', color: '#EC4899' },
+  friendship: { label: 'Amitié', icon: 'people-outline', color: '#3B82F6' },
+};
+
 interface SlugProfile {
   id: string;
   slug: string;
   full_name: string;
-  objective_category: 'business' | 'love' | 'friendship' | null;
+  objective_category: ObjectiveCategory | null;
   objective_description: string | null;
   is_verified: boolean;
   is_online: boolean;
   avatar_url: string | null;
+  stars_avg?: number;
+  stars_count?: number;
+  views_count?: number;
+  comments_count?: number;
+  my_star?: number | null;
+}
+
+interface SlugUser {
+  id: string;
+  full_name: string;
+  avatar_url: string | null;
+  is_verified: boolean;
+}
+
+interface SlugReply {
+  id: string;
+  comment_id: string;
+  content: string;
+  created_at: string;
+  user: SlugUser | null;
+}
+
+interface SlugComment {
+  id: string;
+  content: string;
+  created_at: string;
+  user: SlugUser | null;
+  replies: SlugReply[];
 }
 
 interface StoredSession {
@@ -104,16 +144,18 @@ const URL_TEST_REGEX = /^(https?:\/\/|www\.)/i;
 function RenderTextWithVerifiedLinks({
   text,
   isVerified,
+  textStyle,
 }: {
   text: string;
   isVerified: boolean;
+  textStyle: any;
 }) {
   if (!isVerified) {
-    return <Text style={styles.description}>{text}</Text>;
+    return <Text style={textStyle}>{text}</Text>;
   }
 
   return (
-    <Text style={styles.description}>
+    <Text style={textStyle}>
       {text.split(URL_SPLIT_REGEX).map((part, idx) => {
         if (URL_TEST_REGEX.test(part)) {
           const href = part.startsWith('http') ? part : `https://${part}`;
@@ -130,6 +172,45 @@ function RenderTextWithVerifiedLinks({
         return <Text key={`t-${idx}`}>{part}</Text>;
       })}
     </Text>
+  );
+}
+
+function StarRow({
+  value,
+  size = 18,
+  onSelect,
+  disabled,
+}: {
+  value: number;
+  size?: number;
+  onSelect?: (n: number) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <View style={{ flexDirection: 'row', gap: 6 }}>
+      {[1, 2, 3, 4, 5].map((n) => {
+        const icon = (
+          <Ionicons
+            name={n <= value ? 'star' : 'star-outline'}
+            size={size}
+            color={n <= value ? '#FBBF24' : '#64748B'}
+          />
+        );
+        return onSelect ? (
+          <TouchableOpacity
+            key={n}
+            disabled={disabled}
+            accessibilityLabel={`${n} étoile${n > 1 ? 's' : ''}`}
+            hitSlop={{ top: 6, bottom: 6, left: 3, right: 3 }}
+            onPress={() => onSelect(n)}
+          >
+            {icon}
+          </TouchableOpacity>
+        ) : (
+          <View key={n}>{icon}</View>
+        );
+      })}
+    </View>
   );
 }
 
@@ -165,9 +246,22 @@ export default function PublicSlugProfileScreen() {
   const [recordingSec, setRecordingSec] = useState(0);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
 
+  // Étoiles, commentaires, signalement
+  const [comments, setComments] = useState<SlugComment[]>([]);
+  const [commentsLoading, setCommentsLoading] = useState(false);
+  const [commentInput, setCommentInput] = useState('');
+  const [replyTarget, setReplyTarget] = useState<SlugComment | null>(null);
+  const [submittingComment, setSubmittingComment] = useState(false);
+  const [submittingStar, setSubmittingStar] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionInfo, setActionInfo] = useState<string | null>(null);
+  const [reportVisible, setReportVisible] = useState(false);
+  const [reportLoading, setReportLoading] = useState(false);
+
   const recordingRef = useRef<Audio.Recording | null>(null);
   const soundRef = useRef<Audio.Sound | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const seenSentRef = useRef(false);
 
   const draftKey = profile?.id
     ? `${DRAFT_STORAGE_PREFIX}${profile.id}`
@@ -242,13 +336,28 @@ export default function PublicSlugProfileScreen() {
     };
   }, [cleanupAudio]);
 
+  // Chargement du profil par slug (avec le token si l'utilisateur est connecté : my_star)
   useEffect(() => {
     const load = async () => {
       try {
+        let token: string | null = null;
+        try {
+          const raw = await AsyncStorage.getItem(SESSION_STORAGE_KEY);
+          if (raw) token = JSON.parse(raw)?.access_token ?? null;
+        } catch {
+          // Ignorer
+        }
+
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (token) headers.Authorization = `Bearer ${token}`;
+
         const res = await fetch(`${API_BASE_URL}/profiles/public`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'get_by_slug', slug }),
+          headers,
+          body: JSON.stringify({
+            action: 'get_by_slug',
+            slug: Array.isArray(slug) ? slug[0] : slug,
+          }),
         });
         const json = await res.json();
         if (!res.ok || !json.profile) {
@@ -838,6 +947,8 @@ export default function PublicSlugProfileScreen() {
             `${sendErr?.message || 'Erreur lors de l’envoi du message.'} Vous êtes connecté et votre brouillon est conservé.`
           );
         }
+      } else {
+        setModalVisible(false);
       }
     } catch (e: any) {
       setErrorMessage(e?.message || 'Identifiants invalides.');
@@ -845,6 +956,277 @@ export default function PublicSlugProfileScreen() {
       setSubmitting(false);
     }
   };
+
+  // ===== Étoiles, commentaires, partage, signalement =====
+  const callApi = async (body: Record<string, any>, token?: string | null) => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch(`${API_BASE_URL}/profiles/public`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+    });
+    const json: any = await res.json().catch(() => ({}));
+    return { ok: res.ok, json };
+  };
+
+  const patchProfile = (patch: Partial<SlugProfile>) => {
+    setProfile((prev) => (prev ? { ...prev, ...patch } : prev));
+  };
+
+  const bumpCommentsCount = (delta: number) => {
+    setProfile((prev) =>
+      prev
+        ? { ...prev, comments_count: Math.max(0, (prev.comments_count || 0) + delta) }
+        : prev
+    );
+  };
+
+  const openLoginForInteraction = () => {
+    setErrorMessage(null);
+    setStatusMessage('Connectez-vous pour noter ou commenter ce profil.');
+    setModalStep('login');
+    setModalVisible(true);
+  };
+
+  const loadComments = useCallback(async (profileId: string) => {
+    setCommentsLoading(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/profiles/public`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'list_comments', profile_id: profileId }),
+      });
+      const json = await res.json();
+      if (res.ok) setComments(json.comments || []);
+    } catch {
+      // Ignorer
+    } finally {
+      setCommentsLoading(false);
+    }
+  }, []);
+
+  const handleSetStar = async (stars: number) => {
+    if (!profile) return;
+    if (!session?.access_token) {
+      openLoginForInteraction();
+      return;
+    }
+
+    setActionError(null);
+    setActionInfo(null);
+    setSubmittingStar(true);
+    try {
+      const { ok, json } = await callApi(
+        { action: 'set_star', profile_id: profile.id, stars },
+        session.access_token
+      );
+      if (!ok) throw new Error(json.error || 'Impossible d’enregistrer la note.');
+
+      patchProfile({
+        stars_avg: Number(json.summary?.stars_avg ?? 0),
+        stars_count: Number(json.summary?.stars_count ?? 0),
+        my_star: stars,
+      });
+    } catch (e: any) {
+      setActionError(e?.message || 'Impossible d’enregistrer la note.');
+    } finally {
+      setSubmittingStar(false);
+    }
+  };
+
+  const handleDeleteStar = async () => {
+    if (!profile || !session?.access_token) return;
+
+    setActionError(null);
+    setActionInfo(null);
+    setSubmittingStar(true);
+    try {
+      const { ok, json } = await callApi(
+        { action: 'delete_star', profile_id: profile.id },
+        session.access_token
+      );
+      if (!ok) throw new Error(json.error || 'Impossible de retirer la note.');
+
+      patchProfile({
+        stars_avg: Number(json.summary?.stars_avg ?? 0),
+        stars_count: Number(json.summary?.stars_count ?? 0),
+        my_star: null,
+      });
+    } catch (e: any) {
+      setActionError(e?.message || 'Impossible de retirer la note.');
+    } finally {
+      setSubmittingStar(false);
+    }
+  };
+
+  const handleSendComment = async () => {
+    if (!profile) return;
+    if (!session?.access_token) {
+      openLoginForInteraction();
+      return;
+    }
+
+    const trimmed = commentInput.trim();
+    if (!trimmed) return;
+
+    setActionError(null);
+    setActionInfo(null);
+    setSubmittingComment(true);
+    try {
+      if (replyTarget) {
+        const targetId = replyTarget.id;
+        const { ok, json } = await callApi(
+          { action: 'add_reply', comment_id: targetId, content: trimmed },
+          session.access_token
+        );
+        if (!ok) throw new Error(json.error || 'Impossible d’envoyer la réponse.');
+
+        if (json.reply) {
+          setComments((prev) =>
+            prev.map((c) =>
+              c.id === targetId ? { ...c, replies: [...(c.replies || []), json.reply] } : c
+            )
+          );
+        }
+        setReplyTarget(null);
+      } else {
+        const { ok, json } = await callApi(
+          { action: 'add_comment', profile_id: profile.id, content: trimmed },
+          session.access_token
+        );
+        if (!ok) throw new Error(json.error || 'Impossible d’envoyer le commentaire.');
+
+        if (json.comment) setComments((prev) => [...prev, json.comment]);
+        bumpCommentsCount(1);
+      }
+      setCommentInput('');
+    } catch (e: any) {
+      setActionError(e?.message || 'Impossible de publier le message.');
+    } finally {
+      setSubmittingComment(false);
+    }
+  };
+
+  const handleDeleteComment = async (commentId: string) => {
+    if (!session?.access_token) return;
+    try {
+      const { ok } = await callApi(
+        { action: 'delete_comment', comment_id: commentId },
+        session.access_token
+      );
+      if (ok) {
+        setComments((prev) => prev.filter((c) => c.id !== commentId));
+        bumpCommentsCount(-1);
+        if (replyTarget?.id === commentId) setReplyTarget(null);
+      }
+    } catch {
+      // Ignorer
+    }
+  };
+
+  const handleDeleteReply = async (commentId: string, replyId: string) => {
+    if (!session?.access_token) return;
+    try {
+      const { ok } = await callApi(
+        { action: 'delete_reply', reply_id: replyId },
+        session.access_token
+      );
+      if (ok) {
+        setComments((prev) =>
+          prev.map((c) =>
+            c.id === commentId
+              ? { ...c, replies: (c.replies || []).filter((r) => r.id !== replyId) }
+              : c
+          )
+        );
+      }
+    } catch {
+      // Ignorer
+    }
+  };
+
+  const handleShare = async () => {
+    if (!profile) return;
+    const baseUrl =
+      Platform.OS === 'web' && typeof window !== 'undefined'
+        ? window.location.origin
+        : API_BASE_URL;
+    const shareUrl = `${baseUrl}/${profile.slug}`;
+    const shareIntro = `Découvrez le profil de ${profile.full_name} pour répondre à son objectif :`;
+    const shareMessage = `${shareIntro} ${shareUrl}`;
+
+    if (Platform.OS === 'web') {
+      try {
+        const nav: any = navigator;
+        if (nav.share) {
+          await nav.share({ title: profile.full_name, text: shareIntro, url: shareUrl });
+          return;
+        }
+        if (nav.clipboard) {
+          await nav.clipboard.writeText(shareMessage);
+          setActionError(null);
+          setActionInfo('Message copié. Vous pouvez le coller pour le partager.');
+          return;
+        }
+      } catch {
+        // Ignorer
+      }
+      setActionInfo(shareMessage);
+      return;
+    }
+
+    try {
+      await Share.share({ message: shareMessage, url: shareUrl });
+    } catch {
+      // Ignorer
+    }
+  };
+
+  const confirmReport = async () => {
+    if (!profile) return;
+    setReportLoading(true);
+    try {
+      const { ok, json } = await callApi(
+        { action: 'report', profile_id: profile.id, reason: 'Signalement utilisateur' },
+        session?.access_token
+      );
+      if (!ok) throw new Error(json.error || 'Signalement impossible.');
+
+      setReportVisible(false);
+      if (json.hidden) {
+        router.replace('/');
+        return;
+      }
+      setActionError(null);
+      setActionInfo(json.message || 'Profil signalé.');
+    } catch (e: any) {
+      setReportVisible(false);
+      setActionInfo(null);
+      setActionError(e?.message || 'Impossible de signaler ce profil.');
+    } finally {
+      setReportLoading(false);
+    }
+  };
+
+  // Vérifie la session dès l'ouverture de la page (pour les étoiles et commentaires)
+  useEffect(() => {
+    verifyCachedSession();
+  }, [verifyCachedSession]);
+
+  useEffect(() => {
+    if (profile?.id) loadComments(profile.id);
+  }, [profile?.id, loadComments]);
+
+  // Un profil ouvert par son lien est marqué comme vu
+  useEffect(() => {
+    if (!profile?.id || !session?.access_token || seenSentRef.current) return;
+    seenSentRef.current = true;
+    callApi(
+      { action: 'mark_seen', profile_id: profile.id, profile_ids: [profile.id] },
+      session.access_token
+    ).catch(() => {});
+  }, [profile?.id, session?.access_token]);
 
   const recognizedName =
     session?.profile?.full_name ||
@@ -873,47 +1255,308 @@ export default function PublicSlugProfileScreen() {
     );
   }
 
+  const cat = profile.objective_category ? CATEGORY_CONFIG[profile.objective_category] : null;
+  const accent = cat?.color ?? '#3B82F6';
+  const initials = profile.full_name
+    .split(' ')
+    .map((part) => part[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+  const starsCount = profile.stars_count || 0;
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar barStyle="light-content" backgroundColor="#070E26" />
-      <ScrollView contentContainerStyle={styles.container}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => router.replace('/')}>
+
+      <View style={styles.topBar}>
+        <TouchableOpacity style={styles.topBackBtn} onPress={() => router.replace('/')}>
           <Ionicons name="arrow-back" size={20} color="#FFFFFF" />
           <Text style={styles.backText}>Tous les profils</Text>
         </TouchableOpacity>
 
-        <View style={styles.card}>
-          <View style={styles.imageWrap}>
-            {profile.avatar_url ? (
-              <Image source={{ uri: profile.avatar_url }} style={styles.image} resizeMode="contain" />
-            ) : (
-              <Text style={styles.initials}>
-                {profile.full_name.slice(0, 2).toUpperCase()}
-              </Text>
-            )}
-          </View>
-
-          <View style={styles.nameRow}>
-            <Text style={styles.name}>{profile.full_name}</Text>
-            {profile.is_verified && (
-              <Ionicons name="checkmark-circle" size={22} color="#3B82F6" style={{ marginLeft: 8 }} />
-            )}
-          </View>
-
-          <View style={styles.box}>
-            <Text style={styles.label}>OBJECTIF</Text>
-            <RenderTextWithVerifiedLinks
-              text={profile.objective_description || 'Aucune description.'}
-              isVerified={profile.is_verified}
-            />
-          </View>
-
-          <TouchableOpacity style={styles.chatBtn} onPress={handleOpenMessageModal}>
-            <Ionicons name="chatbubble-ellipses" size={18} color="#FFFFFF" />
-            <Text style={styles.chatBtnText}>Envoyer un message</Text>
+        <View style={{ flexDirection: 'row', gap: 4 }}>
+          <TouchableOpacity
+            style={styles.topIconBtn}
+            accessibilityLabel="Partager le profil"
+            onPress={handleShare}
+          >
+            <Ionicons name="share-social-outline" size={20} color="#93C5FD" />
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.topIconBtn}
+            accessibilityLabel="Signaler"
+            onPress={() => setReportVisible(true)}
+          >
+            <Ionicons name="flag-outline" size={19} color="#94A3B8" />
           </TouchableOpacity>
         </View>
+      </View>
+
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={styles.pageScroll}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={styles.pageRow}>
+          {/* Photo plein cadre */}
+          <View style={[styles.heroPane, { backgroundColor: 'rgba(59, 130, 246, 0.12)' }]}>
+            {profile.avatar_url ? (
+              <Image
+                source={{ uri: profile.avatar_url }}
+                style={StyleSheet.absoluteFillObject}
+                resizeMode="cover"
+              />
+            ) : (
+              <Text style={styles.heroInitials}>{initials || 'U'}</Text>
+            )}
+
+            <View style={styles.heroOverlay}>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Text style={styles.heroName} numberOfLines={2}>
+                  {profile.full_name}
+                </Text>
+                {profile.is_verified && (
+                  <Ionicons
+                    name="checkmark-circle"
+                    size={24}
+                    color="#3B82F6"
+                    style={{ marginLeft: 8 }}
+                  />
+                )}
+              </View>
+              <View style={styles.heroMeta}>
+                {cat && (
+                  <>
+                    <Ionicons name={cat.icon} size={16} color={cat.color} />
+                    <Text style={[styles.heroCategory, { color: cat.color }]}>{cat.label}</Text>
+                  </>
+                )}
+                {profile.is_online && <Text style={styles.heroOnline}>• En ligne</Text>}
+              </View>
+            </View>
+          </View>
+
+          {/* Informations */}
+          <View style={styles.infoPane}>
+            <View style={[styles.objectiveWrap, { borderLeftColor: accent }]}>
+              <Text style={styles.objectiveLabelMuted}>Objectif</Text>
+              <RenderTextWithVerifiedLinks
+                text={profile.objective_description || 'Aucune description.'}
+                isVerified={profile.is_verified}
+                textStyle={styles.objectiveBody}
+              />
+            </View>
+
+            {actionError && (
+              <View style={styles.bannerError}>
+                <Text style={styles.bannerErrorText}>{actionError}</Text>
+              </View>
+            )}
+            {actionInfo && (
+              <View style={styles.bannerInfo}>
+                <Text style={styles.bannerInfoText}>{actionInfo}</Text>
+              </View>
+            )}
+
+            {/* Évaluation */}
+            <View style={styles.sectionBlock}>
+              <Text style={styles.sectionTitle}>Évaluation</Text>
+
+              <View style={styles.ratingRow}>
+                <Text style={styles.ratingAvg}>
+                  {starsCount > 0 ? Number(profile.stars_avg || 0).toFixed(1) : '–'}
+                </Text>
+                <View style={{ marginLeft: 14 }}>
+                  <StarRow value={Math.round(Number(profile.stars_avg || 0))} size={20} />
+                  <Text style={styles.ratingMeta}>{starsCount} avis</Text>
+                </View>
+              </View>
+
+              <Text style={styles.myRatingLabel}>
+                {session ? 'Votre note' : 'Connectez-vous pour noter ce profil'}
+              </Text>
+              <StarRow
+                value={profile.my_star || 0}
+                size={32}
+                onSelect={handleSetStar}
+                disabled={submittingStar}
+              />
+              {session && profile.my_star ? (
+                <TouchableOpacity onPress={handleDeleteStar} disabled={submittingStar}>
+                  <Text style={styles.removeRatingText}>Retirer ma note</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+
+            {/* Commentaires */}
+            <View style={styles.sectionBlock}>
+              <Text style={styles.sectionTitle}>
+                Commentaires ({profile.comments_count || 0})
+              </Text>
+
+              {commentsLoading ? (
+                <ActivityIndicator color="#3B82F6" style={{ marginVertical: 20 }} />
+              ) : comments.length === 0 ? (
+                <Text style={styles.cmEmpty}>Aucun commentaire. Soyez le premier à commenter.</Text>
+              ) : (
+                comments.map((c) => {
+                  const authorVerified = Boolean(c.user?.is_verified);
+                  const isOwn = session?.user?.id === c.user?.id;
+                  return (
+                    <View key={c.id} style={styles.cmItem}>
+                      <View style={styles.cmHeader}>
+                        <View style={styles.cmAvatar}>
+                          {c.user?.avatar_url ? (
+                            <Image
+                              source={{ uri: c.user.avatar_url }}
+                              style={styles.cmAvatarImg}
+                            />
+                          ) : (
+                            <Text style={styles.cmAvatarText}>
+                              {(c.user?.full_name || 'U').slice(0, 1).toUpperCase()}
+                            </Text>
+                          )}
+                        </View>
+
+                        <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}>
+                          <Text style={styles.cmAuthor} numberOfLines={1}>
+                            {c.user?.full_name || 'Utilisateur'}
+                          </Text>
+                          {authorVerified && (
+                            <Ionicons
+                              name="checkmark-circle"
+                              size={15}
+                              color="#3B82F6"
+                              style={{ marginLeft: 5 }}
+                            />
+                          )}
+                        </View>
+
+                        {isOwn && (
+                          <TouchableOpacity onPress={() => handleDeleteComment(c.id)}>
+                            <Ionicons name="trash-outline" size={17} color="#EF4444" />
+                          </TouchableOpacity>
+                        )}
+                      </View>
+
+                      <RenderTextWithVerifiedLinks
+                        text={c.content}
+                        isVerified={authorVerified}
+                        textStyle={styles.cmBody}
+                      />
+
+                      {session && (
+                        <TouchableOpacity
+                          style={styles.cmReplyBtn}
+                          onPress={() => setReplyTarget(c)}
+                        >
+                          <Text style={styles.cmReplyBtnText}>Répondre</Text>
+                        </TouchableOpacity>
+                      )}
+
+                      {(c.replies || []).map((r) => {
+                        const replyVerified = Boolean(r.user?.is_verified);
+                        const isOwnReply = session?.user?.id === r.user?.id;
+                        return (
+                          <View key={r.id} style={styles.cmReplyItem}>
+                            <View
+                              style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                marginBottom: 4,
+                              }}
+                            >
+                              <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                                <Text style={styles.cmReplyAuthor}>
+                                  {r.user?.full_name || 'Utilisateur'}
+                                </Text>
+                                {replyVerified && (
+                                  <Ionicons
+                                    name="checkmark-circle"
+                                    size={14}
+                                    color="#3B82F6"
+                                    style={{ marginLeft: 4 }}
+                                  />
+                                )}
+                              </View>
+                              {isOwnReply && (
+                                <TouchableOpacity onPress={() => handleDeleteReply(c.id, r.id)}>
+                                  <Ionicons name="trash-outline" size={15} color="#EF4444" />
+                                </TouchableOpacity>
+                              )}
+                            </View>
+                            <RenderTextWithVerifiedLinks
+                              text={r.content}
+                              isVerified={replyVerified}
+                              textStyle={styles.cmBody}
+                            />
+                          </View>
+                        );
+                      })}
+                    </View>
+                  );
+                })
+              )}
+
+              {session ? (
+                <View style={{ marginTop: 8 }}>
+                  {replyTarget && (
+                    <View style={styles.cmReplyChip}>
+                      <Text style={styles.cmReplyChipText} numberOfLines={1}>
+                        Réponse à {replyTarget.user?.full_name || 'Utilisateur'}
+                      </Text>
+                      <TouchableOpacity onPress={() => setReplyTarget(null)}>
+                        <Ionicons name="close-circle" size={18} color="#94A3B8" />
+                      </TouchableOpacity>
+                    </View>
+                  )}
+                  <View style={styles.cmComposer}>
+                    <TextInput
+                      style={styles.cmInput}
+                      placeholder={
+                        replyTarget ? 'Écrire une réponse...' : 'Écrire un commentaire...'
+                      }
+                      placeholderTextColor="#64748B"
+                      value={commentInput}
+                      onChangeText={setCommentInput}
+                      multiline
+                    />
+                    <TouchableOpacity
+                      style={styles.cmSendBtn}
+                      onPress={handleSendComment}
+                      disabled={submittingComment}
+                    >
+                      {submittingComment ? (
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                      ) : (
+                        <Ionicons name="send" size={18} color="#FFFFFF" />
+                      )}
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ) : (
+                <TouchableOpacity style={styles.cmLoginHint} onPress={openLoginForInteraction}>
+                  <Text style={styles.cmLoginHintText}>Connectez-vous pour noter ou commenter</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          </View>
+        </View>
       </ScrollView>
+
+      {/* Barre d'action fixe en bas */}
+      <View style={styles.bottomBar}>
+        <TouchableOpacity
+          style={styles.bottomChatBtn}
+          activeOpacity={0.85}
+          onPress={handleOpenMessageModal}
+        >
+          <Ionicons name="chatbubble-ellipses" size={20} color="#FFFFFF" />
+          <Text style={styles.primaryBtnText}>Envoyer un message</Text>
+        </TouchableOpacity>
+      </View>
 
       <Modal
         visible={modalVisible}
@@ -1222,7 +1865,7 @@ export default function PublicSlugProfileScreen() {
               {modalStep === 'login' && (
                 <>
                   <Text style={styles.stepDesc}>
-                    Connectez-vous pour envoyer votre message directement à {profile.full_name}.
+                    Connectez-vous pour interagir avec {profile.full_name} et lui envoyer votre message.
                   </Text>
 
                   <Text style={styles.fieldLabel}>Adresse email</Text>
@@ -1258,7 +1901,7 @@ export default function PublicSlugProfileScreen() {
                     {submitting ? (
                       <ActivityIndicator color="#FFFFFF" />
                     ) : (
-                      <Text style={styles.primaryBtnText}>Se connecter et envoyer</Text>
+                      <Text style={styles.primaryBtnText}>Se connecter</Text>
                     )}
                   </TouchableOpacity>
 
@@ -1300,6 +1943,44 @@ export default function PublicSlugProfileScreen() {
           </ScrollView>
         </SafeAreaView>
       </Modal>
+
+      <Modal
+        visible={reportVisible}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setReportVisible(false)}
+      >
+        <View style={styles.reportOverlay}>
+          <View style={styles.reportCard}>
+            <Text style={styles.reportTitle}>Confirmer le signalement</Text>
+            <Text style={styles.reportText}>
+              Êtes-vous sûr de vouloir signaler le profil de{' '}
+              <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>{profile.full_name}</Text> ?
+              À partir de 3 signalements, ce profil sera automatiquement masqué.
+            </Text>
+            <View style={styles.reportRow}>
+              <TouchableOpacity
+                style={styles.reportCancelBtn}
+                onPress={() => setReportVisible(false)}
+                disabled={reportLoading}
+              >
+                <Text style={styles.reportCancelText}>Annuler</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.reportConfirmBtn}
+                onPress={confirmReport}
+                disabled={reportLoading}
+              >
+                {reportLoading ? (
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                ) : (
+                  <Text style={styles.reportConfirmText}>Oui, signaler</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -1313,60 +1994,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: 24,
   },
-  container: {
-    padding: 16,
-    maxWidth: 640,
-    width: '100%',
-    alignSelf: 'center',
-  },
-  backBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 14,
-  },
   backText: { color: '#93C5FD', fontSize: 14, fontWeight: '700' },
-  card: {
-    backgroundColor: '#0D1B4B',
-    borderRadius: 20,
-    padding: 18,
-    borderWidth: 1,
-    borderColor: 'rgba(59, 130, 246, 0.35)',
-  },
-  imageWrap: {
-    width: '100%',
-    height: 320,
-    backgroundColor: '#040918',
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-    marginBottom: 16,
-  },
-  image: { width: '100%', height: '100%' },
-  initials: { color: '#FFFFFF', fontSize: 48, fontWeight: '800' },
-  nameRow: { flexDirection: 'row', alignItems: 'center' },
-  name: { color: '#FFFFFF', fontSize: 22, fontWeight: '800', flexShrink: 1 },
-  box: {
-    marginTop: 14,
-    padding: 14,
-    borderRadius: 12,
-    backgroundColor: 'rgba(7, 14, 38, 0.72)',
-  },
-  label: { color: '#F59E0B', fontSize: 11, fontWeight: '800', marginBottom: 6 },
-  description: { color: '#F1F5F9', fontSize: 15, lineHeight: 22 },
   link: { color: '#60A5FA', textDecorationLine: 'underline', fontWeight: '700' },
-  chatBtn: {
-    marginTop: 18,
-    backgroundColor: '#3B82F6',
-    borderRadius: 12,
-    paddingVertical: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  chatBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
   errorText: { color: '#CBD5E1', fontSize: 15, marginTop: 12 },
   homeBtn: {
     marginTop: 16,
@@ -1376,6 +2005,274 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   homeBtnText: { color: '#FFFFFF', fontWeight: '700' },
+
+  // Barre du haut
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    backgroundColor: '#0A1437',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(148, 163, 184, 0.16)',
+  },
+  topBackBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 8,
+  },
+  topIconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  // Mise en page plein écran
+  pageScroll: { flexGrow: 1 },
+  pageRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    flexGrow: 1,
+    alignContent: 'stretch',
+  },
+  heroPane: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 420,
+    maxWidth: '100%',
+    minHeight: 380,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  heroInitials: { color: '#FFFFFF', fontSize: 72, fontWeight: '800' },
+  heroOverlay: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: 22,
+    paddingVertical: 18,
+    backgroundColor: 'rgba(7, 14, 38, 0.72)',
+  },
+  heroName: {
+    color: '#FFFFFF',
+    fontSize: 28,
+    fontWeight: '800',
+    letterSpacing: -0.5,
+    flexShrink: 1,
+  },
+  heroMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 6,
+  },
+  heroCategory: { fontSize: 14, fontWeight: '700' },
+  heroOnline: { color: '#10B981', fontSize: 13, fontWeight: '700' },
+  infoPane: {
+    flexGrow: 1.3,
+    flexShrink: 1,
+    flexBasis: 460,
+    maxWidth: '100%',
+    padding: 24,
+    paddingBottom: 32,
+  },
+  objectiveWrap: {
+    borderLeftWidth: 3,
+    paddingLeft: 16,
+  },
+  objectiveLabelMuted: {
+    color: '#94A3B8',
+    fontSize: 13,
+    fontWeight: '700',
+    marginBottom: 6,
+  },
+  objectiveBody: { color: '#F1F5F9', fontSize: 17, lineHeight: 26 },
+
+  sectionBlock: {
+    marginTop: 26,
+    paddingTop: 22,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(148, 163, 184, 0.16)',
+  },
+  sectionTitle: {
+    color: '#FFFFFF',
+    fontSize: 17,
+    fontWeight: '800',
+    marginBottom: 14,
+  },
+
+  // Étoiles
+  ratingRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 18 },
+  ratingAvg: { color: '#FFFFFF', fontSize: 44, fontWeight: '800', letterSpacing: -1 },
+  ratingMeta: { color: '#94A3B8', fontSize: 13, fontWeight: '600', marginTop: 4 },
+  myRatingLabel: { color: '#CBD5E1', fontSize: 13, fontWeight: '700', marginBottom: 10 },
+  removeRatingText: { color: '#FCA5A5', fontSize: 13, fontWeight: '600', marginTop: 10 },
+
+  // Messages d'action
+  bannerError: {
+    marginTop: 18,
+    backgroundColor: 'rgba(239, 68, 68, 0.16)',
+    borderWidth: 1,
+    borderColor: '#EF4444',
+    borderRadius: 12,
+    padding: 12,
+  },
+  bannerErrorText: { color: '#FCA5A5', fontSize: 13, lineHeight: 19 },
+  bannerInfo: {
+    marginTop: 18,
+    backgroundColor: 'rgba(59, 130, 246, 0.16)',
+    borderWidth: 1,
+    borderColor: '#3B82F6',
+    borderRadius: 12,
+    padding: 12,
+  },
+  bannerInfoText: { color: '#BFDBFE', fontSize: 13, lineHeight: 19 },
+
+  // Commentaires
+  cmEmpty: { color: '#94A3B8', fontSize: 14, paddingVertical: 16 },
+  cmItem: {
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(148, 163, 184, 0.12)',
+  },
+  cmHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 8 },
+  cmAvatar: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(59, 130, 246, 0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 10,
+    overflow: 'hidden',
+  },
+  cmAvatarImg: { width: 34, height: 34, borderRadius: 17 },
+  cmAvatarText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
+  cmAuthor: { color: '#FFFFFF', fontSize: 14, fontWeight: '700', flexShrink: 1 },
+  cmBody: { color: '#E2E8F0', fontSize: 14, lineHeight: 21 },
+  cmReplyBtn: { alignSelf: 'flex-start', marginTop: 8, paddingVertical: 2 },
+  cmReplyBtnText: { color: '#93C5FD', fontSize: 12, fontWeight: '700' },
+  cmReplyItem: {
+    marginTop: 10,
+    marginLeft: 12,
+    paddingLeft: 10,
+    borderLeftWidth: 2,
+    borderLeftColor: 'rgba(148, 163, 184, 0.25)',
+  },
+  cmReplyAuthor: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
+  cmReplyChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: 'rgba(59, 130, 246, 0.15)',
+  },
+  cmReplyChipText: {
+    color: '#93C5FD',
+    fontSize: 12,
+    fontWeight: '600',
+    flex: 1,
+    paddingRight: 8,
+  },
+  cmComposer: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
+  cmInput: {
+    flex: 1,
+    backgroundColor: '#0D1B4B',
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.25)',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    color: '#FFFFFF',
+    fontSize: 14,
+    maxHeight: 110,
+  },
+  cmSendBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: '#3B82F6',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cmLoginHint: {
+    marginTop: 10,
+    paddingVertical: 13,
+    borderRadius: 12,
+    backgroundColor: 'rgba(59, 130, 246, 0.18)',
+    borderWidth: 1,
+    borderColor: '#3B82F6',
+    alignItems: 'center',
+  },
+  cmLoginHintText: { color: '#93C5FD', fontSize: 13, fontWeight: '700' },
+
+  // Barre du bas
+  bottomBar: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    backgroundColor: '#0A1437',
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(148, 163, 184, 0.16)',
+  },
+  bottomChatBtn: {
+    backgroundColor: '#3B82F6',
+    borderRadius: 999,
+    paddingVertical: 15,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+
+  // Signalement
+  reportOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(3, 7, 18, 0.82)',
+    justifyContent: 'center',
+    padding: 16,
+  },
+  reportCard: {
+    backgroundColor: '#0D1B4B',
+    borderRadius: 20,
+    padding: 20,
+    maxWidth: 480,
+    width: '100%',
+    alignSelf: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(59, 130, 246, 0.35)',
+  },
+  reportTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: '800', marginBottom: 12 },
+  reportText: { color: '#CBD5E1', fontSize: 14, lineHeight: 21, marginBottom: 16 },
+  reportRow: { flexDirection: 'row', gap: 10 },
+  reportCancelBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 12,
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.07)',
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.25)',
+  },
+  reportCancelText: { color: '#E2E8F0', fontSize: 14, fontWeight: '700' },
+  reportConfirmBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 12,
+    alignItems: 'center',
+    backgroundColor: '#EF4444',
+  },
+  reportConfirmText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
+
+  // Modale de message (inchangé)
   fullModalSafe: {
     flex: 1,
     backgroundColor: '#070E26',
