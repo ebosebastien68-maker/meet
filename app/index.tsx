@@ -1,4 +1,4 @@
-// app/index.tsx (En ligne, Recherche réseau, Partage par slug, Signalement 3x, Badge non lus, Cartes adaptatives)
+// app/index.tsx — MIVO
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   StyleSheet,
@@ -1057,6 +1057,7 @@ export default function IndexScreen() {
         </View>
 
         <View style={[styles.itemObjective, { borderLeftColor: accent }]}>
+          <Text style={[styles.itemObjectiveLabel, { color: accent }]}>Objectif</Text>
           <RenderVerifiedLinksText
             text={item.objective_description || 'Aucune description renseignée.'}
             isAuthorVerified={item.is_verified}
@@ -1130,7 +1131,7 @@ export default function IndexScreen() {
 
       <View style={styles.header}>
         <View>
-          <Text style={styles.brandTitle}>NEW RELATION</Text>
+          <Text style={styles.brandTitle}>MIVO</Text>
           <Text style={styles.brandSubtitle}>Affaires • Amour • Amitié</Text>
         </View>
 
@@ -1149,6 +1150,14 @@ export default function IndexScreen() {
                   </Text>
                 </View>
               )}
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.iconActionBtn}
+              accessibilityLabel="Notifications"
+              onPress={() => router.push('/notifications')}
+            >
+              <Ionicons name="notifications" size={20} color="#FFFFFF" />
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -1320,18 +1329,51 @@ export default function IndexScreen() {
           }
         >
           {profiles.length === 0 ? (
-            <View style={[styles.centerState, { width: '100%' }]}>
-              <Ionicons name="people-outline" size={44} color="#64748B" />
-              <Text style={styles.stateText}>
-                {searchQuery.trim()
-                  ? 'Aucun profil ne correspond à votre recherche.'
-                  : 'Aucun compte public ne correspond à ce filtre.'}
-              </Text>
-            </View>
+            searchQuery.trim() ? (
+              <View style={[styles.centerState, { width: '100%' }]}>
+                <Ionicons name="search-outline" size={44} color="#64748B" />
+                <Text style={styles.stateText}>Aucun profil ne correspond à votre recherche.</Text>
+              </View>
+            ) : session ? (
+              <View style={[styles.centerState, { width: '100%' }]}>
+                <Ionicons name="checkmark-done-circle-outline" size={56} color="#10B981" />
+                <Text style={styles.allSeenTitle}>Vous avez tout vu !</Text>
+                <Text style={styles.stateText}>
+                  {selectedCategory === 'all'
+                    ? 'Vous avez regardé tous les profils disponibles. De nouveaux profils arrivent bientôt.'
+                    : 'Vous avez regardé tous les profils de cette catégorie. Essayez une autre catégorie ou revenez plus tard.'}
+                </Text>
+                <TouchableOpacity
+                  style={styles.retryButton}
+                  onPress={() =>
+                    loadProfiles({ isRefresh: true, category: selectedCategory, search: searchQuery })
+                  }
+                >
+                  <Text style={styles.retryButtonText}>Actualiser</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <View style={[styles.centerState, { width: '100%' }]}>
+                <Ionicons name="people-outline" size={44} color="#64748B" />
+                <Text style={styles.stateText}>Aucun compte public ne correspond à ce filtre.</Text>
+              </View>
+            )
           ) : (
-            profiles.map((item) => (
-              <React.Fragment key={item.id}>{renderProfileCard({ item })}</React.Fragment>
-            ))
+            <>
+              {profiles.map((item) => (
+                <React.Fragment key={item.id}>{renderProfileCard({ item })}</React.Fragment>
+              ))}
+
+              {session && !searchQuery.trim() && profiles.length < 100 && (
+                <View style={styles.endOfListBox}>
+                  <Ionicons name="checkmark-done-circle-outline" size={30} color="#10B981" />
+                  <Text style={styles.allSeenTitle}>Vous avez parcouru tous les profils</Text>
+                  <Text style={styles.stateText}>
+                    Il n’y en a plus à découvrir pour le moment. Revenez bientôt !
+                  </Text>
+                </View>
+              )}
+            </>
           )}
         </ScrollView>
       )}
@@ -2357,6 +2399,26 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     flex: 1,
     paddingRight: 8,
+  },
+  itemObjectiveLabel: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1,
+    textTransform: 'uppercase',
+    marginBottom: 6,
+  },
+  allSeenTitle: {
+    color: '#FFFFFF',
+    fontSize: 18,
+    fontWeight: '800',
+    marginTop: 12,
+    textAlign: 'center',
+  },
+  endOfListBox: {
+    width: '100%',
+    alignItems: 'center',
+    paddingVertical: 32,
+    paddingHorizontal: 24,
   },
   gridContainer: {
     paddingBottom: 36,
