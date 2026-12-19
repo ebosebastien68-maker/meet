@@ -14,6 +14,7 @@ import {
   Alert,
   Platform,
   Share,
+  Linking,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
@@ -40,6 +41,37 @@ interface UserProfile {
   stars_count?: number;
   views_count?: number;
   comments_count?: number;
+}
+
+interface ActivityUser {
+  id: string;
+  full_name: string;
+  avatar_url: string | null;
+  is_verified: boolean;
+}
+
+interface StarItem {
+  id: string;
+  stars: number;
+  created_at: string;
+  updated_at: string;
+  user: ActivityUser | null;
+}
+
+interface ReplyItem {
+  id: string;
+  comment_id: string;
+  content: string;
+  created_at: string;
+  user: ActivityUser | null;
+}
+
+interface CommentItem {
+  id: string;
+  content: string;
+  created_at: string;
+  user: ActivityUser | null;
+  replies: ReplyItem[];
 }
 
 interface AuthSession {
@@ -76,6 +108,70 @@ const CATEGORY_CONFIG: Record<
   },
 };
 
+const URL_SPLIT_REGEX = /(https?:\/\/[^\s]+|www\.[^\s]+)/gi;
+const URL_TEST_REGEX = /^(https?:\/\/|www\.)/i;
+
+function RenderVerifiedLinksText({
+  text,
+  isAuthorVerified,
+  textStyle,
+}: {
+  text: string;
+  isAuthorVerified: boolean;
+  textStyle: any;
+}) {
+  if (!isAuthorVerified) {
+    return <Text style={textStyle}>{text}</Text>;
+  }
+
+  return (
+    <Text style={textStyle}>
+      {text.split(URL_SPLIT_REGEX).map((part, index) => {
+        if (URL_TEST_REGEX.test(part)) {
+          const href = part.startsWith('http') ? part : `https://${part}`;
+          return (
+            <Text
+              key={`link-${index}`}
+              style={styles.linkText}
+              onPress={() => Linking.openURL(href).catch(() => {})}
+            >
+              {part}
+            </Text>
+          );
+        }
+        return <Text key={`txt-${index}`}>{part}</Text>;
+      })}
+    </Text>
+  );
+}
+
+function StarRow({ value, size = 14 }: { value: number; size?: number }) {
+  return (
+    <View style={{ flexDirection: 'row', gap: 3 }}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <Ionicons
+          key={n}
+          name={n <= value ? 'star' : 'star-outline'}
+          size={size}
+          color={n <= value ? '#FBBF24' : '#64748B'}
+        />
+      ))}
+    </View>
+  );
+}
+
+function formatDate(iso: string): string {
+  try {
+    return new Date(iso).toLocaleDateString('fr-FR', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+  } catch {
+    return '';
+  }
+}
+
 export default function ProfileScreen() {
   const router = useRouter();
 
@@ -96,6 +192,14 @@ export default function ProfileScreen() {
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
+
+  const [starsList, setStarsList] = useState<StarItem[]>([]);
+  const [comments, setComments] = useState<CommentItem[]>([]);
+  const [loadingActivity, setLoadingActivity] = useState<boolean>(false);
+  const [activityError, setActivityError] = useState<string | null>(null);
+  const [replyTargetId, setReplyTargetId] = useState<string | null>(null);
+  const [replyInput, setReplyInput] = useState<string>('');
+  const [submittingReply, setSubmittingReply] = useState<boolean>(false);
 
   const goHome = () => router.replace('/');
 
@@ -347,6 +451,134 @@ export default function ProfileScreen() {
       // Ignorer
     }
   };
+
+  // ===== Étoiles, commentaires et réponses reçus =====
+  const callProfilesApi = async (body: Record<string, any>, token?: string | null) => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch(`${API_BASE_URL}/profiles/public`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+    });
+    const json: any = await res.json().catch(() => ({}));
+    return { ok: res.ok, json };
+  };
+
+  const loadActivity = async (profileId: string) => {
+    setLoadingActivity(true);
+    try {
+      const [starsRes, commentsRes] = await Promise.all([
+        callProfilesApi({ action: 'get_stars', profile_id: profileId }),
+        callProfilesApi({ action: 'list_comments', profile_id: profileId }),
+      ]);
+
+      if (starsRes.ok) {
+        setStarsList(starsRes.json.stars || []);
+        const summary = starsRes.json.summary;
+        if (summary) {
+          setProfileData((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  stars_avg: Number(summary.stars_avg ?? 0),
+                  stars_count: Number(summary.stars_count ?? 0),
+                  views_count: Number(summary.views_count ?? prev.views_count ?? 0),
+                }
+              : prev
+          );
+        }
+      }
+      if (commentsRes.ok) {
+        const list: CommentItem[] = commentsRes.json.comments || [];
+        setComments(list);
+        setProfileData((prev) => (prev ? { ...prev, comments_count: list.length } : prev));
+      }
+    } catch {
+      // Ignorer
+    } finally {
+      setLoadingActivity(false);
+    }
+  };
+
+  useEffect(() => {
+    if (profileData?.id && profileData.account_type === 'public') {
+      loadActivity(profileData.id);
+    }
+  }, [profileData?.id, profileData?.account_type]);
+
+  const handleSendReply = async () => {
+    if (!replyTargetId || !session?.access_token) return;
+    const trimmed = replyInput.trim();
+    if (!trimmed) return;
+
+    setActivityError(null);
+    setSubmittingReply(true);
+    try {
+      const { ok, json } = await callProfilesApi(
+        { action: 'add_reply', comment_id: replyTargetId, content: trimmed },
+        session.access_token
+      );
+      if (!ok) throw new Error(json.error || 'Impossible d’envoyer la réponse.');
+
+      const targetId = replyTargetId;
+      if (json.reply) {
+        setComments((prev) =>
+          prev.map((c) =>
+            c.id === targetId ? { ...c, replies: [...(c.replies || []), json.reply] } : c
+          )
+        );
+      }
+      setReplyInput('');
+      setReplyTargetId(null);
+    } catch (err: any) {
+      setActivityError(err.message || 'Impossible d’envoyer la réponse.');
+    } finally {
+      setSubmittingReply(false);
+    }
+  };
+
+  const handleDeleteReply = async (commentId: string, replyId: string) => {
+    if (!session?.access_token) return;
+    try {
+      const { ok } = await callProfilesApi(
+        { action: 'delete_reply', reply_id: replyId },
+        session.access_token
+      );
+      if (ok) {
+        setComments((prev) =>
+          prev.map((c) =>
+            c.id === commentId
+              ? { ...c, replies: (c.replies || []).filter((r) => r.id !== replyId) }
+              : c
+          )
+        );
+      }
+    } catch {
+      // Ignorer
+    }
+  };
+
+  const handleDeleteComment = async (commentId: string) => {
+    if (!session?.access_token) return;
+    try {
+      const { ok } = await callProfilesApi(
+        { action: 'delete_comment', comment_id: commentId },
+        session.access_token
+      );
+      if (ok) {
+        setComments((prev) => prev.filter((c) => c.id !== commentId));
+        setProfileData((prev) =>
+          prev ? { ...prev, comments_count: Math.max(0, (prev.comments_count || 0) - 1) } : prev
+        );
+        if (replyTargetId === commentId) setReplyTargetId(null);
+      }
+    } catch {
+      // Ignorer
+    }
+  };
+
+  const myUserId = session?.user?.id;
 
   const initials = fullName
     .split(' ')
@@ -643,6 +875,223 @@ export default function ProfileScreen() {
               </TouchableOpacity>
             </View>
           </View>
+
+          {/* ===== Étoiles, commentaires et réponses reçus ===== */}
+          {isPublicSaved && (
+            <View style={styles.activityWrap}>
+              {activityError && (
+                <View style={styles.errorBanner}>
+                  <Text style={styles.errorBannerText}>{activityError}</Text>
+                </View>
+              )}
+
+              <View style={styles.activityRow}>
+                {/* Étoiles */}
+                <View style={styles.starsCol}>
+                  <Text style={styles.colTitle}>Étoiles reçues ({starsCount})</Text>
+
+                  {loadingActivity ? (
+                    <ActivityIndicator color="#3B82F6" style={{ marginVertical: 20 }} />
+                  ) : starsList.length === 0 ? (
+                    <Text style={styles.emptyText}>Aucune note reçue pour le moment.</Text>
+                  ) : (
+                    starsList.map((row) => (
+                      <View key={row.id} style={styles.rowItem}>
+                        <View style={styles.smallAvatar}>
+                          {row.user?.avatar_url ? (
+                            <Image
+                              source={{ uri: row.user.avatar_url }}
+                              style={styles.smallAvatarImg}
+                            />
+                          ) : (
+                            <Text style={styles.smallAvatarText}>
+                              {(row.user?.full_name || 'U').slice(0, 1).toUpperCase()}
+                            </Text>
+                          )}
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                            <Text style={styles.authorName} numberOfLines={1}>
+                              {row.user?.full_name || 'Utilisateur'}
+                            </Text>
+                            {row.user?.is_verified && (
+                              <Ionicons
+                                name="checkmark-circle"
+                                size={15}
+                                color="#3B82F6"
+                                style={{ marginLeft: 5 }}
+                              />
+                            )}
+                          </View>
+                          <Text style={styles.metaText}>{formatDate(row.updated_at)}</Text>
+                        </View>
+                        <StarRow value={row.stars} size={15} />
+                      </View>
+                    ))
+                  )}
+                </View>
+
+                {/* Commentaires et réponses */}
+                <View style={styles.commentsCol}>
+                  <Text style={styles.colTitle}>
+                    Commentaires ({profileData?.comments_count ?? comments.length})
+                  </Text>
+
+                  {loadingActivity ? (
+                    <ActivityIndicator color="#3B82F6" style={{ marginVertical: 20 }} />
+                  ) : comments.length === 0 ? (
+                    <Text style={styles.emptyText}>Aucun commentaire pour le moment.</Text>
+                  ) : (
+                    comments.map((c) => {
+                      const authorVerified = Boolean(c.user?.is_verified);
+                      const isOwnComment = myUserId && c.user?.id === myUserId;
+                      return (
+                        <View key={c.id} style={styles.cmItem}>
+                          <View style={styles.cmHeader}>
+                            <View style={styles.smallAvatar}>
+                              {c.user?.avatar_url ? (
+                                <Image
+                                  source={{ uri: c.user.avatar_url }}
+                                  style={styles.smallAvatarImg}
+                                />
+                              ) : (
+                                <Text style={styles.smallAvatarText}>
+                                  {(c.user?.full_name || 'U').slice(0, 1).toUpperCase()}
+                                </Text>
+                              )}
+                            </View>
+
+                            <View style={{ flex: 1 }}>
+                              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                                <Text style={styles.authorName} numberOfLines={1}>
+                                  {c.user?.full_name || 'Utilisateur'}
+                                </Text>
+                                {authorVerified && (
+                                  <Ionicons
+                                    name="checkmark-circle"
+                                    size={15}
+                                    color="#3B82F6"
+                                    style={{ marginLeft: 5 }}
+                                  />
+                                )}
+                              </View>
+                              <Text style={styles.metaText}>{formatDate(c.created_at)}</Text>
+                            </View>
+
+                            {isOwnComment ? (
+                              <TouchableOpacity onPress={() => handleDeleteComment(c.id)}>
+                                <Ionicons name="trash-outline" size={17} color="#EF4444" />
+                              </TouchableOpacity>
+                            ) : null}
+                          </View>
+
+                          <RenderVerifiedLinksText
+                            text={c.content}
+                            isAuthorVerified={authorVerified}
+                            textStyle={styles.cmBody}
+                          />
+
+                          {(c.replies || []).map((r) => {
+                            const replyVerified = Boolean(r.user?.is_verified);
+                            const isMine = myUserId && r.user?.id === myUserId;
+                            return (
+                              <View key={r.id} style={styles.replyItem}>
+                                <View
+                                  style={{
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    marginBottom: 4,
+                                  }}
+                                >
+                                  <View
+                                    style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}
+                                  >
+                                    <Text style={styles.replyAuthor}>
+                                      {r.user?.full_name || 'Utilisateur'}
+                                    </Text>
+                                    {replyVerified && (
+                                      <Ionicons
+                                        name="checkmark-circle"
+                                        size={14}
+                                        color="#3B82F6"
+                                        style={{ marginLeft: 4 }}
+                                      />
+                                    )}
+                                    {isMine ? (
+                                      <View style={styles.youBadge}>
+                                        <Text style={styles.youBadgeText}>Vous</Text>
+                                      </View>
+                                    ) : null}
+                                  </View>
+                                  {isMine ? (
+                                    <TouchableOpacity
+                                      onPress={() => handleDeleteReply(c.id, r.id)}
+                                    >
+                                      <Ionicons name="trash-outline" size={15} color="#EF4444" />
+                                    </TouchableOpacity>
+                                  ) : null}
+                                </View>
+                                <RenderVerifiedLinksText
+                                  text={r.content}
+                                  isAuthorVerified={replyVerified}
+                                  textStyle={styles.cmBody}
+                                />
+                              </View>
+                            );
+                          })}
+
+                          {replyTargetId === c.id ? (
+                            <View style={styles.replyComposer}>
+                              <TextInput
+                                style={styles.replyInput}
+                                placeholder="Écrire une réponse..."
+                                placeholderTextColor="#64748B"
+                                value={replyInput}
+                                onChangeText={setReplyInput}
+                                multiline
+                                autoFocus
+                              />
+                              <TouchableOpacity
+                                style={styles.replySendBtn}
+                                onPress={handleSendReply}
+                                disabled={submittingReply}
+                              >
+                                {submittingReply ? (
+                                  <ActivityIndicator size="small" color="#FFFFFF" />
+                                ) : (
+                                  <Ionicons name="send" size={17} color="#FFFFFF" />
+                                )}
+                              </TouchableOpacity>
+                              <TouchableOpacity
+                                style={styles.replyCancelBtn}
+                                onPress={() => {
+                                  setReplyTargetId(null);
+                                  setReplyInput('');
+                                }}
+                              >
+                                <Ionicons name="close" size={18} color="#94A3B8" />
+                              </TouchableOpacity>
+                            </View>
+                          ) : (
+                            <TouchableOpacity
+                              style={styles.replyBtn}
+                              onPress={() => {
+                                setReplyTargetId(c.id);
+                                setReplyInput('');
+                              }}
+                            >
+                              <Text style={styles.replyBtnText}>Répondre</Text>
+                            </TouchableOpacity>
+                          )}
+                        </View>
+                      );
+                    })
+                  )}
+                </View>
+              </View>
+            </View>
+          )}
         </ScrollView>
       )}
     </SafeAreaView>
@@ -650,6 +1099,131 @@ export default function ProfileScreen() {
 }
 
 const styles = StyleSheet.create({
+  // Étoiles et commentaires reçus
+  activityWrap: {
+    paddingHorizontal: 22,
+    paddingTop: 8,
+    paddingBottom: 40,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(148, 163, 184, 0.16)',
+  },
+  activityRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    columnGap: 40,
+  },
+  starsCol: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 320,
+    maxWidth: '100%',
+    paddingTop: 22,
+  },
+  commentsCol: {
+    flexGrow: 1.6,
+    flexShrink: 1,
+    flexBasis: 460,
+    maxWidth: '100%',
+    paddingTop: 22,
+  },
+  colTitle: {
+    color: '#FFFFFF',
+    fontSize: 17,
+    fontWeight: '800',
+    marginBottom: 12,
+  },
+  errorBanner: {
+    marginTop: 18,
+    backgroundColor: 'rgba(239, 68, 68, 0.14)',
+    borderWidth: 1,
+    borderColor: '#EF4444',
+    borderRadius: 12,
+    padding: 12,
+  },
+  errorBannerText: { color: '#FCA5A5', fontSize: 13, fontWeight: '600' },
+  emptyText: { color: '#94A3B8', fontSize: 14, paddingVertical: 14 },
+  rowItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    gap: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(148, 163, 184, 0.12)',
+  },
+  smallAvatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(59, 130, 246, 0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 2,
+    overflow: 'hidden',
+  },
+  smallAvatarImg: { width: 36, height: 36, borderRadius: 18 },
+  smallAvatarText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
+  authorName: { color: '#FFFFFF', fontSize: 14, fontWeight: '700', flexShrink: 1 },
+  metaText: { color: '#64748B', fontSize: 12, marginTop: 2 },
+  cmItem: {
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(148, 163, 184, 0.12)',
+  },
+  cmHeader: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
+  cmBody: { color: '#E2E8F0', fontSize: 14, lineHeight: 21 },
+  linkText: { color: '#60A5FA', textDecorationLine: 'underline', fontWeight: '700' },
+  replyItem: {
+    marginTop: 10,
+    marginLeft: 12,
+    paddingLeft: 10,
+    borderLeftWidth: 2,
+    borderLeftColor: 'rgba(148, 163, 184, 0.25)',
+  },
+  replyAuthor: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
+  youBadge: {
+    marginLeft: 8,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 6,
+    backgroundColor: 'rgba(59, 130, 246, 0.2)',
+    borderWidth: 1,
+    borderColor: '#3B82F6',
+  },
+  youBadgeText: { color: '#93C5FD', fontSize: 10, fontWeight: '800' },
+  replyBtn: { alignSelf: 'flex-start', marginTop: 10, paddingVertical: 2 },
+  replyBtnText: { color: '#93C5FD', fontSize: 12, fontWeight: '700' },
+  replyComposer: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 8,
+    marginTop: 12,
+  },
+  replyInput: {
+    flex: 1,
+    backgroundColor: '#0D1B4B',
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.25)',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    color: '#FFFFFF',
+    fontSize: 14,
+    maxHeight: 110,
+  },
+  replySendBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: '#3B82F6',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  replyCancelBtn: {
+    width: 36,
+    height: 42,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   safeArea: {
     flex: 1,
     backgroundColor: '#070E26',
