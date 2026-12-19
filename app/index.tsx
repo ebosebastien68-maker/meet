@@ -48,9 +48,11 @@ interface PublicProfile {
   last_seen_at: string | null;
   avatar_url: string | null;
   created_at: string;
-  likes_count: number;
+  stars_avg: number;
+  stars_count: number;
+  views_count: number;
   comments_count: number;
-  liked_by_me: boolean;
+  my_star: number | null;
 }
 
 interface InteractionUser {
@@ -61,9 +63,20 @@ interface InteractionUser {
   account_type: AccountType;
 }
 
-interface ProfileLikeItem {
+interface ProfileStarItem {
   id: string;
+  stars: number;
   created_at: string;
+  updated_at: string;
+  user: InteractionUser | null;
+}
+
+interface ProfileReplyItem {
+  id: string;
+  comment_id: string;
+  content: string;
+  created_at: string;
+  updated_at: string;
   user: InteractionUser | null;
 }
 
@@ -72,6 +85,14 @@ interface ProfileCommentItem {
   content: string;
   created_at: string;
   user: InteractionUser | null;
+  replies: ProfileReplyItem[];
+}
+
+interface StarsSummary {
+  stars_avg: number;
+  stars_count: number;
+  stars_sum: number;
+  views_count: number;
 }
 
 interface AuthSession {
@@ -162,6 +183,45 @@ function RenderVerifiedLinksText({
   );
 }
 
+function StarRow({
+  value,
+  size = 18,
+  onSelect,
+  disabled,
+}: {
+  value: number;
+  size?: number;
+  onSelect?: (n: number) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <View style={{ flexDirection: 'row', gap: 4 }}>
+      {[1, 2, 3, 4, 5].map((n) => {
+        const icon = (
+          <Ionicons
+            name={n <= value ? 'star' : 'star-outline'}
+            size={size}
+            color={n <= value ? '#FBBF24' : '#64748B'}
+          />
+        );
+        return onSelect ? (
+          <TouchableOpacity
+            key={n}
+            disabled={disabled}
+            accessibilityLabel={`${n} étoile${n > 1 ? 's' : ''}`}
+            hitSlop={{ top: 6, bottom: 6, left: 3, right: 3 }}
+            onPress={() => onSelect(n)}
+          >
+            {icon}
+          </TouchableOpacity>
+        ) : (
+          <View key={n}>{icon}</View>
+        );
+      })}
+    </View>
+  );
+}
+
 export default function IndexScreen() {
   const router = useRouter();
 
@@ -196,12 +256,14 @@ export default function IndexScreen() {
   const [pendingChatTarget, setPendingChatTarget] = useState<PublicProfile | null>(null);
 
   const [interactionsTarget, setInteractionsTarget] = useState<PublicProfile | null>(null);
-  const [interactionsTab, setInteractionsTab] = useState<'comments' | 'likes'>('comments');
+  const [interactionsTab, setInteractionsTab] = useState<'comments' | 'stars'>('comments');
   const [loadingInteractions, setLoadingInteractions] = useState<boolean>(false);
-  const [likesList, setLikesList] = useState<ProfileLikeItem[]>([]);
+  const [starsList, setStarsList] = useState<ProfileStarItem[]>([]);
   const [commentsList, setCommentsList] = useState<ProfileCommentItem[]>([]);
   const [commentInput, setCommentInput] = useState<string>('');
   const [submittingComment, setSubmittingComment] = useState<boolean>(false);
+  const [submittingStar, setSubmittingStar] = useState<boolean>(false);
+  const [replyTarget, setReplyTarget] = useState<ProfileCommentItem | null>(null);
 
   const [reportTarget, setReportTarget] = useState<PublicProfile | null>(null);
   const [reportLoading, setReportLoading] = useState<boolean>(false);
@@ -408,6 +470,7 @@ export default function IndexScreen() {
         Alert.alert('Information', 'Vous ne pouvez pas démarrer une conversation avec vous-même.');
         return;
       }
+      markSeen(target.id);
       router.push({
         pathname: '/chat/[id]',
         params: {
@@ -502,100 +565,185 @@ export default function IndexScreen() {
     }
   };
 
-  const handleToggleLike = async (target: PublicProfile) => {
-    if (!session?.access_token) {
-      setExpandedProfile(null);
-      openAuthModal('login', null);
-      return;
+  const callProfilesApi = async (body: Record<string, any>, token?: string | null) => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch(`${API_BASE_URL}/profiles/public`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+    });
+    const json: any = await res.json().catch(() => ({}));
+    return { ok: res.ok, json };
+  };
+
+  // ===== Système "vu" =====
+  // Un profil est vu dès qu'il entre à l'écran, ou quand il est passé sous le header en défilant.
+  const itemLayoutsRef = useRef<Record<string, { y: number; h: number }>>({});
+  const scrollMetricsRef = useRef<{ y: number; h: number }>({ y: 0, h: 0 });
+  const seenIdsRef = useRef<Set<string>>(new Set());
+  const pendingSeenRef = useRef<Set<string>>(new Set());
+  const seenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flushSeen = () => {
+    seenTimerRef.current = null;
+    const token = session?.access_token;
+    if (!token || pendingSeenRef.current.size === 0) return;
+
+    const ids = Array.from(pendingSeenRef.current);
+    pendingSeenRef.current.clear();
+
+    callProfilesApi({ action: 'mark_seen', profile_ids: ids }, token)
+      .then(({ ok }) => {
+        if (!ok) ids.forEach((id) => seenIdsRef.current.delete(id));
+      })
+      .catch(() => {
+        ids.forEach((id) => seenIdsRef.current.delete(id));
+      });
+  };
+
+  const markSeen = (profileId: string) => {
+    if (!session?.access_token) return;
+    if (seenIdsRef.current.has(profileId)) return;
+    seenIdsRef.current.add(profileId);
+    pendingSeenRef.current.add(profileId);
+    if (!seenTimerRef.current) {
+      seenTimerRef.current = setTimeout(flushSeen, 700);
     }
+  };
 
-    const wasLiked = target.liked_by_me;
-    const optimisticDelta = wasLiked ? -1 : 1;
+  const checkVisibleProfiles = () => {
+    const { y, h } = scrollMetricsRef.current;
+    if (!h) return;
+    const viewportBottom = y + h;
 
+    for (const p of profiles) {
+      const layout = itemLayoutsRef.current[p.id];
+      if (!layout) continue;
+      // Vu si au moins 40 % (max 120 px) du profil est entré à l'écran,
+      // y compris tous ceux déjà passés au-dessus
+      if (layout.y + Math.min(layout.h * 0.4, 120) <= viewportBottom) {
+        markSeen(p.id);
+      }
+    }
+  };
+
+  useEffect(() => {
+    seenIdsRef.current.clear();
+    pendingSeenRef.current.clear();
+  }, [session?.user?.id]);
+
+  useEffect(() => {
+    checkVisibleProfiles();
+  }, [profiles, session?.access_token]);
+
+  const openExpandedProfile = (target: PublicProfile) => {
+    setExpandedProfile(target);
+    markSeen(target.id);
+  };
+
+  const patchProfile = (profileId: string, patch: Partial<PublicProfile>) => {
+    setProfiles((prev) => prev.map((p) => (p.id === profileId ? { ...p, ...patch } : p)));
+    setExpandedProfile((prev) => (prev && prev.id === profileId ? { ...prev, ...patch } : prev));
+    setInteractionsTarget((prev) =>
+      prev && prev.id === profileId ? { ...prev, ...patch } : prev
+    );
+  };
+
+  const bumpCommentsCount = (profileId: string, delta: number) => {
     setProfiles((prev) =>
       prev.map((p) =>
-        p.id === target.id
-          ? {
-              ...p,
-              liked_by_me: !wasLiked,
-              likes_count: Math.max(0, (p.likes_count || 0) + optimisticDelta),
-            }
+        p.id === profileId
+          ? { ...p, comments_count: Math.max(0, (p.comments_count || 0) + delta) }
           : p
       )
     );
-
-    if (expandedProfile?.id === target.id) {
-      setExpandedProfile((prev) =>
-        prev
-          ? {
-              ...prev,
-              liked_by_me: !wasLiked,
-              likes_count: Math.max(0, (prev.likes_count || 0) + optimisticDelta),
-            }
-          : null
-      );
-    }
-
-    try {
-      const res = await fetch(`${API_BASE_URL}/profiles/public`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${session.access_token}`,
-        },
-        body: JSON.stringify({
-          action: 'toggle_like',
-          profile_id: target.id,
-        }),
-      });
-
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Action impossible.');
-
-      if (interactionsTarget?.id === target.id) {
-        fetchInteractions(target.id);
-      }
-    } catch {
-      setProfiles((prev) =>
-        prev.map((p) =>
-          p.id === target.id
-            ? {
-                ...p,
-                liked_by_me: wasLiked,
-                likes_count: Math.max(0, (p.likes_count || 0) - optimisticDelta),
-              }
-            : p
-        )
-      );
-    }
+    setInteractionsTarget((prev) =>
+      prev && prev.id === profileId
+        ? { ...prev, comments_count: Math.max(0, (prev.comments_count || 0) + delta) }
+        : prev
+    );
   };
 
   const fetchInteractions = async (profileId: string) => {
     setLoadingInteractions(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/profiles/public`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'get_interactions', profile_id: profileId }),
-      });
-      const json = await res.json();
-      if (res.ok) {
-        setLikesList(json.likes || []);
-        setCommentsList(json.comments || []);
-      }
+      const [starsRes, commentsRes] = await Promise.all([
+        callProfilesApi({ action: 'get_stars', profile_id: profileId }),
+        callProfilesApi({ action: 'list_comments', profile_id: profileId }),
+      ]);
+      if (starsRes.ok) setStarsList(starsRes.json.stars || []);
+      if (commentsRes.ok) setCommentsList(commentsRes.json.comments || []);
+    } catch {
+      // Ignorer
     } finally {
       setLoadingInteractions(false);
     }
   };
 
-  const openInteractionsModal = (target: PublicProfile, initialTab: 'comments' | 'likes') => {
+  const openInteractionsModal = (target: PublicProfile, initialTab: 'comments' | 'stars') => {
     setExpandedProfile(null);
     setInteractionsTarget(target);
     setInteractionsTab(initialTab);
     setCommentInput('');
-    setLikesList([]);
+    setReplyTarget(null);
+    setStarsList([]);
     setCommentsList([]);
     fetchInteractions(target.id);
+  };
+
+  const handleSetStar = async (stars: number) => {
+    if (!interactionsTarget) return;
+    if (!session?.access_token) {
+      setInteractionsTarget(null);
+      openAuthModal('login', null);
+      return;
+    }
+
+    setSubmittingStar(true);
+    try {
+      const { ok, json } = await callProfilesApi(
+        { action: 'set_star', profile_id: interactionsTarget.id, stars },
+        session.access_token
+      );
+      if (!ok) throw new Error(json.error || 'Impossible d’enregistrer la note.');
+
+      patchProfile(interactionsTarget.id, {
+        stars_avg: Number(json.summary?.stars_avg ?? 0),
+        stars_count: Number(json.summary?.stars_count ?? 0),
+        my_star: stars,
+      });
+      markSeen(interactionsTarget.id);
+      fetchInteractions(interactionsTarget.id);
+    } catch (err: any) {
+      Alert.alert('Erreur', err.message || 'Impossible d’enregistrer la note.');
+    } finally {
+      setSubmittingStar(false);
+    }
+  };
+
+  const handleDeleteStar = async () => {
+    if (!interactionsTarget || !session?.access_token) return;
+
+    setSubmittingStar(true);
+    try {
+      const { ok, json } = await callProfilesApi(
+        { action: 'delete_star', profile_id: interactionsTarget.id },
+        session.access_token
+      );
+      if (!ok) throw new Error(json.error || 'Impossible de retirer la note.');
+
+      patchProfile(interactionsTarget.id, {
+        stars_avg: Number(json.summary?.stars_avg ?? 0),
+        stars_count: Number(json.summary?.stars_count ?? 0),
+        my_star: null,
+      });
+      fetchInteractions(interactionsTarget.id);
+    } catch (err: any) {
+      Alert.alert('Erreur', err.message || 'Impossible de retirer la note.');
+    } finally {
+      setSubmittingStar(false);
+    }
   };
 
   const handleSendComment = async () => {
@@ -611,34 +759,37 @@ export default function IndexScreen() {
 
     setSubmittingComment(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/profiles/public`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${session.access_token}`,
-        },
-        body: JSON.stringify({
-          action: 'add_comment',
-          profile_id: interactionsTarget.id,
-          content: trimmed,
-        }),
-      });
+      if (replyTarget) {
+        const targetCommentId = replyTarget.id;
+        const { ok, json } = await callProfilesApi(
+          { action: 'add_reply', comment_id: targetCommentId, content: trimmed },
+          session.access_token
+        );
+        if (!ok) throw new Error(json.error || 'Impossible d’envoyer la réponse.');
 
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Impossible d’envoyer le commentaire.');
+        if (json.reply) {
+          setCommentsList((prev) =>
+            prev.map((c) =>
+              c.id === targetCommentId
+                ? { ...c, replies: [...(c.replies || []), json.reply] }
+                : c
+            )
+          );
+        }
+        setReplyTarget(null);
+      } else {
+        const { ok, json } = await callProfilesApi(
+          { action: 'add_comment', profile_id: interactionsTarget.id, content: trimmed },
+          session.access_token
+        );
+        if (!ok) throw new Error(json.error || 'Impossible d’envoyer le commentaire.');
 
+        if (json.comment) setCommentsList((prev) => [...prev, json.comment]);
+        bumpCommentsCount(interactionsTarget.id, 1);
+      }
       setCommentInput('');
-      if (json.comment) setCommentsList((prev) => [...prev, json.comment]);
-
-      setProfiles((prev) =>
-        prev.map((p) =>
-          p.id === interactionsTarget.id
-            ? { ...p, comments_count: (p.comments_count || 0) + 1 }
-            : p
-        )
-      );
     } catch (err: any) {
-      Alert.alert('Erreur', err.message || 'Impossible de publier le commentaire.');
+      Alert.alert('Erreur', err.message || 'Impossible de publier le message.');
     } finally {
       setSubmittingComment(false);
     }
@@ -648,22 +799,34 @@ export default function IndexScreen() {
     if (!session?.access_token || !interactionsTarget) return;
 
     try {
-      const res = await fetch(`${API_BASE_URL}/profiles/public`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${session.access_token}`,
-        },
-        body: JSON.stringify({ action: 'delete_comment', comment_id: commentId }),
-      });
-
-      if (res.ok) {
+      const { ok } = await callProfilesApi(
+        { action: 'delete_comment', comment_id: commentId },
+        session.access_token
+      );
+      if (ok) {
         setCommentsList((prev) => prev.filter((c) => c.id !== commentId));
-        setProfiles((prev) =>
-          prev.map((p) =>
-            p.id === interactionsTarget.id
-              ? { ...p, comments_count: Math.max(0, (p.comments_count || 0) - 1) }
-              : p
+        bumpCommentsCount(interactionsTarget.id, -1);
+        if (replyTarget?.id === commentId) setReplyTarget(null);
+      }
+    } catch {
+      // Ignorer
+    }
+  };
+
+  const handleDeleteReply = async (commentId: string, replyId: string) => {
+    if (!session?.access_token) return;
+
+    try {
+      const { ok } = await callProfilesApi(
+        { action: 'delete_reply', reply_id: replyId },
+        session.access_token
+      );
+      if (ok) {
+        setCommentsList((prev) =>
+          prev.map((c) =>
+            c.id === commentId
+              ? { ...c, replies: (c.replies || []).filter((r) => r.id !== replyId) }
+              : c
           )
         );
       }
@@ -813,12 +976,21 @@ export default function IndexScreen() {
     const accent = cat?.color ?? '#3B82F6';
 
     return (
-      <View style={styles.item}>
+      <View
+        style={styles.item}
+        onLayout={(e) => {
+          itemLayoutsRef.current[item.id] = {
+            y: e.nativeEvent.layout.y,
+            h: e.nativeEvent.layout.height,
+          };
+          checkVisibleProfiles();
+        }}
+      >
         <View style={styles.itemHeader}>
           <TouchableOpacity
             style={[styles.itemAvatar, { borderColor: accent }]}
             activeOpacity={0.85}
-            onPress={() => setExpandedProfile(item)}
+            onPress={() => openExpandedProfile(item)}
           >
             {showAvatarImage ? (
               <Image
@@ -894,21 +1066,17 @@ export default function IndexScreen() {
 
         <View style={styles.itemFooter}>
           <View style={styles.itemStats}>
-            <View style={styles.statBtn}>
-              <TouchableOpacity
-                accessibilityLabel="Aimer"
-                onPress={() => handleToggleLike(item)}
-              >
-                <Ionicons
-                  name={item.liked_by_me ? 'heart' : 'heart-outline'}
-                  size={22}
-                  color={item.liked_by_me ? '#EC4899' : '#94A3B8'}
-                />
-              </TouchableOpacity>
-              <TouchableOpacity onPress={() => openInteractionsModal(item, 'likes')}>
-                <Text style={styles.statText}>{item.likes_count || 0}</Text>
-              </TouchableOpacity>
-            </View>
+            <TouchableOpacity
+              style={styles.statBtn}
+              accessibilityLabel="Voir les notes"
+              onPress={() => openInteractionsModal(item, 'stars')}
+            >
+              <Ionicons name="star" size={19} color="#FBBF24" />
+              <Text style={styles.statText}>
+                {item.stars_count > 0 ? Number(item.stars_avg).toFixed(1) : '–'}
+              </Text>
+              <Text style={styles.statSubText}>({item.stars_count || 0})</Text>
+            </TouchableOpacity>
 
             <TouchableOpacity
               style={styles.statBtn}
@@ -924,7 +1092,7 @@ export default function IndexScreen() {
             <TouchableOpacity
               style={styles.ghostBtn}
               accessibilityLabel="Agrandir le profil"
-              onPress={() => setExpandedProfile(item)}
+              onPress={() => openExpandedProfile(item)}
             >
               <Ionicons name="expand-outline" size={19} color="#CBD5E1" />
             </TouchableOpacity>
@@ -1128,6 +1296,15 @@ export default function IndexScreen() {
         <ScrollView
           style={{ flex: 1 }}
           contentContainerStyle={styles.gridContainer}
+          scrollEventThrottle={100}
+          onLayout={(e) => {
+            scrollMetricsRef.current.h = e.nativeEvent.layout.height;
+            checkVisibleProfiles();
+          }}
+          onScroll={(e) => {
+            scrollMetricsRef.current.y = e.nativeEvent.contentOffset.y;
+            checkVisibleProfiles();
+          }}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -1241,6 +1418,24 @@ export default function IndexScreen() {
                   )}
                 </View>
 
+                {expandedProfile && (
+                  <TouchableOpacity
+                    style={[styles.statBtn, { marginTop: 12 }]}
+                    onPress={() => openInteractionsModal(expandedProfile, 'stars')}
+                  >
+                    <Ionicons name="star" size={18} color="#FBBF24" />
+                    <Text style={styles.statText}>
+                      {expandedProfile.stars_count > 0
+                        ? Number(expandedProfile.stars_avg).toFixed(1)
+                        : '–'}
+                    </Text>
+                    <Text style={styles.statSubText}>
+                      ({expandedProfile.stars_count || 0} avis) · {expandedProfile.comments_count || 0}{' '}
+                      commentaires
+                    </Text>
+                  </TouchableOpacity>
+                )}
+
                 <View style={styles.expandedObjectiveBox}>
                   <Text style={styles.objectiveLabel}>OBJECTIF</Text>
                   <RenderVerifiedLinksText
@@ -1268,7 +1463,7 @@ export default function IndexScreen() {
         </View>
       </Modal>
 
-      {/* MODALE LIKES & COMMENTAIRES */}
+      {/* MODALE ÉTOILES & COMMENTAIRES */}
       <Modal
         visible={Boolean(interactionsTarget)}
         animationType="slide"
@@ -1300,21 +1495,21 @@ export default function IndexScreen() {
                     interactionsTab === 'comments' && styles.tabBtnTextActive,
                   ]}
                 >
-                  Commentaires ({commentsList.length})
+                  Commentaires ({interactionsTarget?.comments_count || 0})
                 </Text>
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={[styles.tabBtn, interactionsTab === 'likes' && styles.tabBtnActive]}
-                onPress={() => setInteractionsTab('likes')}
+                style={[styles.tabBtn, interactionsTab === 'stars' && styles.tabBtnActive]}
+                onPress={() => setInteractionsTab('stars')}
               >
                 <Text
                   style={[
                     styles.tabBtnText,
-                    interactionsTab === 'likes' && styles.tabBtnTextActive,
+                    interactionsTab === 'stars' && styles.tabBtnTextActive,
                   ]}
                 >
-                  J'aime ({likesList.length})
+                  Étoiles ({interactionsTarget?.stars_count || 0})
                 </Text>
               </TouchableOpacity>
             </View>
@@ -1323,43 +1518,75 @@ export default function IndexScreen() {
               <View style={{ paddingVertical: 36, alignItems: 'center' }}>
                 <ActivityIndicator color="#3B82F6" />
               </View>
-            ) : interactionsTab === 'likes' ? (
-              <ScrollView style={{ maxHeight: 340 }}>
-                {likesList.length === 0 ? (
-                  <Text style={styles.emptyInteractionText}>Aucun like pour le moment.</Text>
+            ) : interactionsTab === 'stars' ? (
+              <ScrollView style={{ maxHeight: 400 }}>
+                <View style={styles.ratingSummaryBox}>
+                  <Text style={styles.ratingAvgText}>
+                    {(interactionsTarget?.stars_count || 0) > 0
+                      ? Number(interactionsTarget?.stars_avg).toFixed(1)
+                      : '–'}
+                  </Text>
+                  <View style={{ marginLeft: 14 }}>
+                    <StarRow value={Math.round(Number(interactionsTarget?.stars_avg || 0))} size={20} />
+                    <Text style={styles.ratingMetaText}>
+                      {interactionsTarget?.stars_count || 0} avis
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.myRatingBox}>
+                  <Text style={styles.myRatingLabel}>
+                    {session ? 'Votre note' : 'Connectez-vous pour noter ce profil'}
+                  </Text>
+                  <StarRow
+                    value={interactionsTarget?.my_star || 0}
+                    size={30}
+                    onSelect={handleSetStar}
+                    disabled={submittingStar}
+                  />
+                  {session && interactionsTarget?.my_star ? (
+                    <TouchableOpacity onPress={handleDeleteStar} disabled={submittingStar}>
+                      <Text style={styles.removeRatingText}>Retirer ma note</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+
+                {starsList.length === 0 ? (
+                  <Text style={styles.emptyInteractionText}>Aucune note pour le moment.</Text>
                 ) : (
-                  likesList.map((like) => (
-                    <View key={like.id} style={styles.interactionRow}>
+                  starsList.map((row) => (
+                    <View key={row.id} style={styles.interactionRow}>
                       <View style={styles.smallAvatar}>
-                        {like.user?.avatar_url ? (
+                        {row.user?.avatar_url ? (
                           <Image
-                            source={{ uri: like.user.avatar_url }}
+                            source={{ uri: row.user.avatar_url }}
                             style={styles.smallAvatarImg}
                           />
                         ) : (
                           <Text style={styles.smallAvatarText}>
-                            {(like.user?.full_name || 'U').slice(0, 1).toUpperCase()}
+                            {(row.user?.full_name || 'U').slice(0, 1).toUpperCase()}
                           </Text>
                         )}
                       </View>
-                      <Text style={styles.interactionAuthor}>
-                        {like.user?.full_name || 'Utilisateur'}
+                      <Text style={[styles.interactionAuthor, { flex: 1 }]} numberOfLines={1}>
+                        {row.user?.full_name || 'Utilisateur'}
                       </Text>
-                      {like.user?.is_verified && (
+                      {row.user?.is_verified && (
                         <Ionicons
                           name="checkmark-circle"
                           size={16}
                           color="#3B82F6"
-                          style={{ marginLeft: 5 }}
+                          style={{ marginRight: 8 }}
                         />
                       )}
+                      <StarRow value={row.stars} size={14} />
                     </View>
                   ))
                 )}
               </ScrollView>
             ) : (
               <>
-                <ScrollView style={{ maxHeight: 300 }}>
+                <ScrollView style={{ maxHeight: 320 }}>
                   {commentsList.length === 0 ? (
                     <Text style={styles.emptyInteractionText}>
                       Aucun commentaire. Soyez le premier à commenter.
@@ -1410,6 +1637,56 @@ export default function IndexScreen() {
                             isAuthorVerified={isVerifiedAuthor}
                             textStyle={styles.commentBody}
                           />
+
+                          {session && (
+                            <TouchableOpacity
+                              style={styles.replyBtn}
+                              onPress={() => setReplyTarget(c)}
+                            >
+                              <Text style={styles.replyBtnText}>Répondre</Text>
+                            </TouchableOpacity>
+                          )}
+
+                          {(c.replies || []).map((r) => {
+                            const replyVerified = Boolean(r.user?.is_verified);
+                            const isOwnReply = session?.user?.id === r.user?.id;
+                            return (
+                              <View key={r.id} style={styles.replyItem}>
+                                <View
+                                  style={{
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    marginBottom: 4,
+                                  }}
+                                >
+                                  <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                                    <Text style={styles.replyAuthor}>
+                                      {r.user?.full_name || 'Utilisateur'}
+                                    </Text>
+                                    {replyVerified && (
+                                      <Ionicons
+                                        name="checkmark-circle"
+                                        size={14}
+                                        color="#3B82F6"
+                                        style={{ marginLeft: 4 }}
+                                      />
+                                    )}
+                                  </View>
+                                  {isOwnReply && (
+                                    <TouchableOpacity onPress={() => handleDeleteReply(c.id, r.id)}>
+                                      <Ionicons name="trash-outline" size={15} color="#EF4444" />
+                                    </TouchableOpacity>
+                                  )}
+                                </View>
+                                <RenderVerifiedLinksText
+                                  text={r.content}
+                                  isAuthorVerified={replyVerified}
+                                  textStyle={styles.commentBody}
+                                />
+                              </View>
+                            );
+                          })}
                         </View>
                       );
                     })
@@ -1417,26 +1694,40 @@ export default function IndexScreen() {
                 </ScrollView>
 
                 {session ? (
-                  <View style={styles.commentComposer}>
-                    <TextInput
-                      style={styles.commentInput}
-                      placeholder="Écrire un commentaire..."
-                      placeholderTextColor="#64748B"
-                      value={commentInput}
-                      onChangeText={setCommentInput}
-                      multiline
-                    />
-                    <TouchableOpacity
-                      style={styles.sendCommentBtn}
-                      onPress={handleSendComment}
-                      disabled={submittingComment}
-                    >
-                      {submittingComment ? (
-                        <ActivityIndicator size="small" color="#FFFFFF" />
-                      ) : (
-                        <Ionicons name="send" size={18} color="#FFFFFF" />
-                      )}
-                    </TouchableOpacity>
+                  <View>
+                    {replyTarget && (
+                      <View style={styles.replyChip}>
+                        <Text style={styles.replyChipText} numberOfLines={1}>
+                          Réponse à {replyTarget.user?.full_name || 'Utilisateur'}
+                        </Text>
+                        <TouchableOpacity onPress={() => setReplyTarget(null)}>
+                          <Ionicons name="close-circle" size={18} color="#94A3B8" />
+                        </TouchableOpacity>
+                      </View>
+                    )}
+                    <View style={styles.commentComposer}>
+                      <TextInput
+                        style={styles.commentInput}
+                        placeholder={
+                          replyTarget ? 'Écrire une réponse...' : 'Écrire un commentaire...'
+                        }
+                        placeholderTextColor="#64748B"
+                        value={commentInput}
+                        onChangeText={setCommentInput}
+                        multiline
+                      />
+                      <TouchableOpacity
+                        style={styles.sendCommentBtn}
+                        onPress={handleSendComment}
+                        disabled={submittingComment}
+                      >
+                        {submittingComment ? (
+                          <ActivityIndicator size="small" color="#FFFFFF" />
+                        ) : (
+                          <Ionicons name="send" size={18} color="#FFFFFF" />
+                        )}
+                      </TouchableOpacity>
+                    </View>
                   </View>
                 ) : (
                   <TouchableOpacity
@@ -1447,7 +1738,7 @@ export default function IndexScreen() {
                     }}
                   >
                     <Text style={styles.loginToCommentText}>
-                      Connectez-vous pour liker ou commenter
+                      Connectez-vous pour noter ou commenter
                     </Text>
                   </TouchableOpacity>
                 )}
@@ -1985,6 +2276,87 @@ const styles = StyleSheet.create({
   listContainer: {
     padding: LIST_PADDING,
     paddingBottom: 36,
+  },
+  statSubText: {
+    color: '#64748B',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  ratingSummaryBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 8,
+    marginBottom: 6,
+  },
+  ratingAvgText: {
+    color: '#FFFFFF',
+    fontSize: 40,
+    fontWeight: '800',
+    letterSpacing: -1,
+  },
+  ratingMetaText: {
+    color: '#94A3B8',
+    fontSize: 13,
+    fontWeight: '600',
+    marginTop: 4,
+  },
+  myRatingBox: {
+    alignItems: 'flex-start',
+    gap: 10,
+    paddingVertical: 14,
+    marginBottom: 6,
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  myRatingLabel: {
+    color: '#CBD5E1',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  removeRatingText: {
+    color: '#FCA5A5',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  replyBtn: {
+    alignSelf: 'flex-start',
+    marginTop: 8,
+    paddingVertical: 2,
+  },
+  replyBtnText: {
+    color: '#93C5FD',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  replyItem: {
+    marginTop: 10,
+    marginLeft: 12,
+    paddingLeft: 10,
+    borderLeftWidth: 2,
+    borderLeftColor: 'rgba(148, 163, 184, 0.25)',
+  },
+  replyAuthor: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  replyChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: 'rgba(59, 130, 246, 0.15)',
+  },
+  replyChipText: {
+    color: '#93C5FD',
+    fontSize: 12,
+    fontWeight: '600',
+    flex: 1,
+    paddingRight: 8,
   },
   gridContainer: {
     paddingBottom: 36,
