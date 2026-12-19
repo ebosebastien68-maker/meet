@@ -1,4 +1,4 @@
-// app/index.tsx — MIVO
+// app/index.tsx — MEET
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   StyleSheet,
@@ -1131,7 +1131,7 @@ export default function IndexScreen() {
 
       <View style={styles.header}>
         <View>
-          <Text style={styles.brandTitle}>MIVO</Text>
+          <Text style={styles.brandTitle}>MEET</Text>
           <Text style={styles.brandSubtitle}>Affaires • Amour • Amitié</Text>
         </View>
 
