@@ -15,6 +15,12 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { API_BASE_URL } from '../lib/api';
+import {
+  getWebPushStatus,
+  registerWebPush,
+  unregisterWebPush,
+  WebPushStatus,
+} from '../lib/webPush';
 
 const SESSION_STORAGE_KEY = '@new_relation_user_session';
 
@@ -108,6 +114,11 @@ export default function NotificationsScreen() {
   const [markingAll, setMarkingAll] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [sessionMissing, setSessionMissing] = useState<boolean>(false);
+
+  // Notifications push (navigateur)
+  const [pushStatus, setPushStatus] = useState<WebPushStatus>('unsupported');
+  const [pushBusy, setPushBusy] = useState<boolean>(false);
+  const [pushMessage, setPushMessage] = useState<string | null>(null);
 
   // Même lecture de session que les autres écrans (index, profile, [slug])
   const getToken = useCallback(async (): Promise<string | null> => {
@@ -222,6 +233,39 @@ export default function NotificationsScreen() {
     }
   }, [getToken, callNotificationsApi, markingAll, notifications.length]);
 
+  useEffect(() => {
+    getWebPushStatus()
+      .then(setPushStatus)
+      .catch(() => {});
+  }, []);
+
+  const handleEnablePush = async () => {
+    setPushBusy(true);
+    setPushMessage(null);
+    try {
+      const ok = await registerWebPush();
+      if (!ok) {
+        setPushMessage(
+          'Impossible d’activer les notifications. Vérifiez que vous les avez autorisées dans votre navigateur.'
+        );
+      }
+    } finally {
+      setPushStatus(await getWebPushStatus().catch(() => 'available' as WebPushStatus));
+      setPushBusy(false);
+    }
+  };
+
+  const handleDisablePush = async () => {
+    setPushBusy(true);
+    setPushMessage(null);
+    try {
+      await unregisterWebPush();
+    } finally {
+      setPushStatus(await getWebPushStatus().catch(() => 'available' as WebPushStatus));
+      setPushBusy(false);
+    }
+  };
+
   const goHome = () => router.replace('/');
 
   const renderItem = ({ item }: { item: NotificationItem }) => {
@@ -278,6 +322,48 @@ export default function NotificationsScreen() {
       {error ? (
         <View style={styles.errorBanner}>
           <Text style={styles.errorBannerText}>{error}</Text>
+        </View>
+      ) : null}
+
+      {!sessionMissing && pushStatus === 'available' && (
+        <View style={styles.pushBanner}>
+          <Ionicons name="notifications-outline" size={22} color="#93C5FD" />
+          <Text style={styles.pushBannerText}>
+            Activez les notifications pour être alerté même quand MEET est fermé.
+          </Text>
+          <TouchableOpacity style={styles.pushBtn} onPress={handleEnablePush} disabled={pushBusy}>
+            {pushBusy ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Text style={styles.pushBtnText}>Activer</Text>
+            )}
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {!sessionMissing && pushStatus === 'enabled' && (
+        <View style={styles.pushEnabledRow}>
+          <Ionicons name="checkmark-circle" size={18} color="#10B981" />
+          <Text style={styles.pushEnabledText}>Notifications activées sur cet appareil</Text>
+          <TouchableOpacity onPress={handleDisablePush} disabled={pushBusy}>
+            <Text style={styles.pushLink}>{pushBusy ? '...' : 'Désactiver'}</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {!sessionMissing && pushStatus === 'denied' && (
+        <View style={styles.pushBlocked}>
+          <Ionicons name="notifications-off-outline" size={20} color="#F59E0B" />
+          <Text style={styles.pushBlockedText}>
+            Les notifications sont bloquées pour ce site. Autorisez-les dans les réglages de votre
+            navigateur, puis rechargez la page.
+          </Text>
+        </View>
+      )}
+
+      {pushMessage ? (
+        <View style={styles.errorBanner}>
+          <Text style={styles.errorBannerText}>{pushMessage}</Text>
         </View>
       ) : null}
 
@@ -380,6 +466,75 @@ const styles = StyleSheet.create({
     color: '#FCA5A5',
     fontSize: 13,
     fontWeight: '600',
+  },
+
+  // Notifications push
+  pushBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 18,
+    paddingVertical: 14,
+    backgroundColor: 'rgba(59, 130, 246, 0.12)',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(59, 130, 246, 0.35)',
+  },
+  pushBannerText: {
+    flex: 1,
+    color: '#E2E8F0',
+    fontSize: 13,
+    lineHeight: 19,
+    fontWeight: '600',
+  },
+  pushBtn: {
+    minWidth: 78,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 999,
+    backgroundColor: '#3B82F6',
+  },
+  pushBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  pushEnabledRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(148, 163, 184, 0.16)',
+  },
+  pushEnabledText: {
+    flex: 1,
+    color: '#94A3B8',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  pushLink: {
+    color: '#93C5FD',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  pushBlocked: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    backgroundColor: 'rgba(245, 158, 11, 0.1)',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(245, 158, 11, 0.35)',
+  },
+  pushBlockedText: {
+    flex: 1,
+    color: '#FDE68A',
+    fontSize: 12,
+    lineHeight: 18,
   },
 
   // Liste plein écran, séparateurs fins
