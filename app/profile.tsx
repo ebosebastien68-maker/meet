@@ -21,6 +21,8 @@ import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { API_BASE_URL } from '../lib/api';
+import i18next from '../i18n';
+import { SUPPORTED_LANGUAGES, AppLanguage, saveStoredLanguage } from '../services/storage';
 
 const SESSION_STORAGE_KEY = '@new_relation_user_session';
 
@@ -41,6 +43,7 @@ interface UserProfile {
   stars_count?: number;
   views_count?: number;
   comments_count?: number;
+  language?: string | null;
 }
 
 interface ActivityUser {
@@ -107,6 +110,17 @@ const CATEGORY_CONFIG: Record<
     bg: 'rgba(59, 130, 246, 0.15)',
   },
 };
+
+const LANGUAGE_NAMES: Record<AppLanguage, string> = {
+  fr: 'Français',
+  en: 'English',
+  es: 'Español',
+  pt: 'Português',
+};
+
+function isSupportedLanguage(value: unknown): value is AppLanguage {
+  return typeof value === 'string' && (SUPPORTED_LANGUAGES as readonly string[]).includes(value);
+}
 
 const URL_SPLIT_REGEX = /(https?:\/\/[^\s]+|www\.[^\s]+)/gi;
 const URL_TEST_REGEX = /^(https?:\/\/|www\.)/i;
@@ -188,6 +202,10 @@ export default function ProfileScreen() {
   const [accountType, setAccountType] = useState<AccountType>('private');
   const [objectiveCategory, setObjectiveCategory] = useState<ObjectiveCategory>('business');
   const [objectiveDescription, setObjectiveDescription] = useState<string>('');
+  const [language, setLanguage] = useState<AppLanguage>(
+    isSupportedLanguage(i18next.language) ? i18next.language : 'fr'
+  );
+  const [savingLanguage, setSavingLanguage] = useState<boolean>(false);
 
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
@@ -257,6 +275,11 @@ export default function ProfileScreen() {
     setEmail(p.email || '');
     setIsVerified(Boolean(p.is_verified));
     setAvatarUrl(p.avatar_url || null);
+    if (isSupportedLanguage(p.language)) {
+      setLanguage(p.language);
+      i18next.changeLanguage(p.language);
+      saveStoredLanguage(p.language);
+    }
     setAccountType(p.account_type || 'private');
     setObjectiveCategory(p.objective_category || 'business');
     setObjectiveDescription(p.objective_description || '');
@@ -403,6 +426,58 @@ export default function ProfileScreen() {
       setStatusMessage({ type: 'error', text: err.message || 'Erreur de mise à jour.' });
     } finally {
       setSaving(false);
+    }
+  };
+
+  // Choix de la langue : interface + appareil + base de données (update_profile)
+  const handleChangeLanguage = async (lang: AppLanguage) => {
+    if (lang === language || savingLanguage) return;
+    setStatusMessage(null);
+    setLanguage(lang);
+    await i18next.changeLanguage(lang);
+    await saveStoredLanguage(lang);
+
+    if (!session?.access_token || !profileData) return;
+
+    setSavingLanguage(true);
+    try {
+      const isPublic = profileData.account_type === 'public';
+      const res = await fetch(`${API_BASE_URL}/profile`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({
+          action: 'update_profile',
+          full_name: profileData.full_name,
+          account_type: profileData.account_type,
+          objective_category: isPublic ? profileData.objective_category ?? undefined : undefined,
+          objective_description: isPublic
+            ? profileData.objective_description ?? undefined
+            : undefined,
+          language: lang,
+        }),
+      });
+
+      const json = await res.json();
+      if (!res.ok || !json.profile) {
+        throw new Error(json.error || 'Impossible d’enregistrer la langue.');
+      }
+
+      setProfileData(json.profile);
+      const updatedSession: AuthSession = { ...session, profile: json.profile };
+      setSession(updatedSession);
+      await AsyncStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(updatedSession));
+
+      setStatusMessage({ type: 'success', text: 'Langue enregistrée.' });
+    } catch (err: any) {
+      setStatusMessage({
+        type: 'error',
+        text: err.message || 'Impossible d’enregistrer la langue.',
+      });
+    } finally {
+      setSavingLanguage(false);
     }
   };
 
@@ -763,6 +838,28 @@ export default function ProfileScreen() {
                   </Text>
                 </View>
               )}
+
+              <Text style={styles.label}>Langue</Text>
+              <View style={styles.langRow}>
+                {SUPPORTED_LANGUAGES.map((code) => {
+                  const active = language === code;
+                  return (
+                    <TouchableOpacity
+                      key={code}
+                      style={[styles.langBtn, active && styles.langBtnActive]}
+                      onPress={() => handleChangeLanguage(code)}
+                      disabled={savingLanguage}
+                    >
+                      <Text style={[styles.langCode, active && styles.langCodeActive]}>
+                        {code.toUpperCase()}
+                      </Text>
+                      <Text style={[styles.langName, active && styles.langNameActive]}>
+                        {LANGUAGE_NAMES[code]}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
 
               <Text style={styles.label}>Visibilité du compte</Text>
               <View style={styles.switchRow}>
@@ -1406,6 +1503,44 @@ const styles = StyleSheet.create({
     color: '#FDE68A',
     fontSize: 13,
     lineHeight: 19,
+  },
+
+  // Langue
+  langRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  langBtn: {
+    flexGrow: 1,
+    flexBasis: 90,
+    alignItems: 'center',
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: '#0D1B4B',
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.25)',
+  },
+  langBtnActive: {
+    borderColor: '#3B82F6',
+    backgroundColor: 'rgba(59, 130, 246, 0.2)',
+  },
+  langCode: {
+    color: '#94A3B8',
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  langCodeActive: {
+    color: '#FFFFFF',
+  },
+  langName: {
+    color: '#64748B',
+    fontSize: 11,
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  langNameActive: {
+    color: '#BFDBFE',
   },
 
   // Formulaire
