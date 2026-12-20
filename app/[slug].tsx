@@ -23,6 +23,8 @@ import { Audio } from 'expo-av';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { API_BASE_URL } from '../lib/api';
+import i18next from '../i18n';
+import { SUPPORTED_LANGUAGES, AppLanguage, saveStoredLanguage } from '../services/storage';
 
 const SESSION_STORAGE_KEY = '@new_relation_user_session';
 const DRAFT_STORAGE_PREFIX = '@new_relation_slug_draft:';
@@ -421,10 +423,16 @@ export default function PublicSlugProfileScreen() {
         body: JSON.stringify({ action: 'me', access_token: parsed.access_token }),
       });
 
-      if (!res.ok) {
+      if (res.status === 401 || res.status === 403) {
         await AsyncStorage.removeItem(SESSION_STORAGE_KEY);
         setSession(null);
         return null;
+      }
+
+      if (!res.ok) {
+        // Erreur temporaire du serveur : on garde la session enregistrée
+        setSession(parsed);
+        return parsed;
       }
 
       const json = await res.json();
@@ -437,7 +445,7 @@ export default function PublicSlugProfileScreen() {
       setSession(hydrated);
       return hydrated;
     } catch {
-      await AsyncStorage.removeItem(SESSION_STORAGE_KEY).catch(() => {});
+      // Réseau coupé ou réponse illisible : on ne supprime pas la session enregistrée
       setSession(null);
       return null;
     } finally {
@@ -838,6 +846,7 @@ export default function PublicSlugProfileScreen() {
           contact: draft.contact.trim(),
           accepted_terms: true,
           account_type: 'private',
+          language: i18next.language,
           email: cleanEmail,
           password: draft.password,
         }),
@@ -935,6 +944,15 @@ export default function PublicSlugProfileScreen() {
         profile: json.profile ?? null,
       };
       setSession(loggedSession);
+
+      const accountLanguage = json.profile?.language;
+      if (
+        typeof accountLanguage === 'string' &&
+        (SUPPORTED_LANGUAGES as readonly string[]).includes(accountLanguage)
+      ) {
+        i18next.changeLanguage(accountLanguage);
+        saveStoredLanguage(accountLanguage as AppLanguage);
+      }
       await AsyncStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(loggedSession));
       setModalStep('compose');
 
