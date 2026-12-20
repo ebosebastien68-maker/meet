@@ -22,30 +22,21 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useFocusEffect } from 'expo-router';
-import { useTranslation } from 'react-i18next';
-import i18n from '../i18n';
-import {
-  SUPPORTED_LANGUAGES,
-  AppLanguage,
-  saveStoredLanguage,
-} from '../services/storage';
 import { API_BASE_URL } from '../lib/api';
+import i18next from '../i18n';
+import { SUPPORTED_LANGUAGES, AppLanguage, saveStoredLanguage } from '../services/storage';
 
 const SESSION_STORAGE_KEY = '@new_relation_user_session';
 const SEARCH_DEBOUNCE_MS = 350;
 
+// Mise en page adaptative des cartes
 const LIST_PADDING = 16;
 const CARD_GAP = 14;
+const MAX_CONTENT_WIDTH = 1400;
+const MIN_CARD_WIDTH = 320;
 
 type ObjectiveCategory = 'business' | 'love' | 'friendship';
 type AccountType = 'public' | 'private';
-
-const LANGUAGE_META: Record<AppLanguage, { label: string; short: string }> = {
-  fr: { label: 'Français', short: 'FR' },
-  en: { label: 'English', short: 'EN' },
-  es: { label: 'Español', short: 'ES' },
-  pt: { label: 'Português', short: 'PT' },
-};
 
 interface PublicProfile {
   id: string;
@@ -99,6 +90,13 @@ interface ProfileCommentItem {
   replies: ProfileReplyItem[];
 }
 
+interface StarsSummary {
+  stars_avg: number;
+  stars_count: number;
+  stars_sum: number;
+  views_count: number;
+}
+
 interface AuthSession {
   access_token: string;
   refresh_token: string;
@@ -120,19 +118,22 @@ interface AuthSession {
 
 const CATEGORY_CONFIG: Record<
   ObjectiveCategory,
-  { icon: keyof typeof Ionicons.glyphMap; color: string; bg: string }
+  { label: string; icon: keyof typeof Ionicons.glyphMap; color: string; bg: string }
 > = {
   business: {
+    label: 'Affaires',
     icon: 'briefcase-outline',
     color: '#F59E0B',
     bg: 'rgba(245, 158, 11, 0.15)',
   },
   love: {
+    label: 'Amour',
     icon: 'heart-outline',
     color: '#EC4899',
     bg: 'rgba(236, 72, 153, 0.15)',
   },
   friendship: {
+    label: 'Amitié',
     icon: 'people-outline',
     color: '#3B82F6',
     bg: 'rgba(59, 130, 246, 0.15)',
@@ -189,13 +190,11 @@ function StarRow({
   size = 18,
   onSelect,
   disabled,
-  getLabel,
 }: {
   value: number;
   size?: number;
   onSelect?: (n: number) => void;
   disabled?: boolean;
-  getLabel?: (n: number) => string;
 }) {
   return (
     <View style={{ flexDirection: 'row', gap: 4 }}>
@@ -211,7 +210,7 @@ function StarRow({
           <TouchableOpacity
             key={n}
             disabled={disabled}
-            accessibilityLabel={getLabel ? getLabel(n) : `${n}`}
+            accessibilityLabel={`${n} étoile${n > 1 ? 's' : ''}`}
             hitSlop={{ top: 6, bottom: 6, left: 3, right: 3 }}
             onPress={() => onSelect(n)}
           >
@@ -227,7 +226,6 @@ function StarRow({
 
 export default function IndexScreen() {
   const router = useRouter();
-  const { t } = useTranslation();
 
   const [profiles, setProfiles] = useState<PublicProfile[]>([]);
 
@@ -241,11 +239,6 @@ export default function IndexScreen() {
 
   const [session, setSession] = useState<AuthSession | null>(null);
   const [unreadCount, setUnreadCount] = useState<number>(0);
-
-  const [langModalVisible, setLangModalVisible] = useState<boolean>(false);
-  const currentLang = (
-    SUPPORTED_LANGUAGES.includes(i18n.language as AppLanguage) ? i18n.language : 'fr'
-  ) as AppLanguage;
 
   const [expandedProfile, setExpandedProfile] = useState<PublicProfile | null>(null);
 
@@ -279,12 +272,6 @@ export default function IndexScreen() {
 
   const requestSeqRef = useRef<number>(0);
   const hasMountedRef = useRef<boolean>(false);
-
-  const handleSelectLanguage = async (lang: AppLanguage) => {
-    setLangModalVisible(false);
-    await i18n.changeLanguage(lang);
-    await saveStoredLanguage(lang);
-  };
 
   const fetchUnreadCount = useCallback(async (token?: string | null) => {
     if (!token) {
@@ -363,9 +350,7 @@ export default function IndexScreen() {
 
       try {
         const activeToken =
-          options?.overrideToken !== undefined
-            ? options.overrideToken
-            : session?.access_token ?? null;
+          options?.overrideToken !== undefined ? options.overrideToken : session?.access_token ?? null;
 
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
         if (activeToken) headers.Authorization = `Bearer ${activeToken}`;
@@ -392,7 +377,7 @@ export default function IndexScreen() {
 
         const json = await response.json();
         if (!response.ok) {
-          throw new Error(json.error || t('home.fetch_error'));
+          throw new Error(json.error || 'Erreur lors du chargement des profils.');
         }
 
         if (seq !== requestSeqRef.current) return;
@@ -404,7 +389,7 @@ export default function IndexScreen() {
         }
       } catch (err: any) {
         if (seq !== requestSeqRef.current) return;
-        setFetchError(err.message || t('home.server_unreachable'));
+        setFetchError(err.message || 'Impossible de contacter le serveur.');
       } finally {
         if (seq === requestSeqRef.current) {
           setLoading(false);
@@ -413,7 +398,7 @@ export default function IndexScreen() {
         }
       }
     },
-    [selectedCategory, searchQuery, session?.access_token, fetchUnreadCount, profiles.length, t]
+    [selectedCategory, searchQuery, session?.access_token, fetchUnreadCount, profiles.length]
   );
 
   const handleLogout = async () => {
@@ -433,9 +418,9 @@ export default function IndexScreen() {
       return;
     }
 
-    Alert.alert(t('home.logout_title'), t('home.logout_confirm'), [
-      { text: t('common.cancel'), style: 'cancel' },
-      { text: t('home.logout_title'), style: 'destructive', onPress: performLogout },
+    Alert.alert('Déconnexion', 'Voulez-vous vous déconnecter de votre compte ?', [
+      { text: 'Annuler', style: 'cancel' },
+      { text: 'Déconnexion', style: 'destructive', onPress: performLogout },
     ]);
   };
 
@@ -451,6 +436,7 @@ export default function IndexScreen() {
     }, [syncSessionFromStorage, loadProfiles, selectedCategory, searchQuery])
   );
 
+  // Requête réseau debounced à chaque changement de recherche ou de catégorie
   useEffect(() => {
     if (!hasMountedRef.current) {
       hasMountedRef.current = true;
@@ -483,7 +469,7 @@ export default function IndexScreen() {
 
     if (session?.access_token) {
       if (session.user.id === target.id) {
-        Alert.alert(t('common.info'), t('home.cannot_message_self'));
+        Alert.alert('Information', 'Vous ne pouvez pas démarrer une conversation avec vous-même.');
         return;
       }
       markSeen(target.id);
@@ -509,7 +495,7 @@ export default function IndexScreen() {
         ? window.location.origin
         : API_BASE_URL;
     const shareUrl = `${baseUrl}/${slugCode}`;
-    const shareIntro = t('home.share_intro', { name: target.full_name });
+    const shareIntro = `Découvrez le profil de ${target.full_name} pour répondre à son objectif :`;
     const shareMessage = `${shareIntro} ${shareUrl}`;
 
     if (Platform.OS === 'web') {
@@ -521,7 +507,7 @@ export default function IndexScreen() {
         }
         if (nav.clipboard) {
           await nav.clipboard.writeText(shareMessage);
-          window.alert(`${t('home.message_copied')}\n${shareMessage}`);
+          window.alert(`Message copié :\n${shareMessage}`);
           return;
         }
       } catch {
@@ -560,12 +546,12 @@ export default function IndexScreen() {
         body: JSON.stringify({
           action: 'report',
           profile_id: reportTarget.id,
-          reason: t('report.default_reason'),
+          reason: 'Signalement utilisateur',
         }),
       });
 
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || t('report.impossible'));
+      if (!res.ok) throw new Error(json.error || 'Signalement impossible.');
 
       if (json.hidden) {
         setProfiles((prev) => prev.filter((p) => p.id !== reportTarget.id));
@@ -573,9 +559,9 @@ export default function IndexScreen() {
       }
 
       setReportTarget(null);
-      Alert.alert(t('report.title'), json.message || t('report.reported'));
+      Alert.alert('Signalement', json.message || 'Profil signalé.');
     } catch (err: any) {
-      Alert.alert(t('common.error'), err.message || t('report.error'));
+      Alert.alert('Erreur', err.message || 'Impossible de signaler ce profil.');
     } finally {
       setReportLoading(false);
     }
@@ -593,6 +579,8 @@ export default function IndexScreen() {
     return { ok: res.ok, json };
   };
 
+  // ===== Système "vu" =====
+  // Un profil est vu dès qu'il entre à l'écran, ou quand il est passé sous le header en défilant.
   const itemLayoutsRef = useRef<Record<string, { y: number; h: number }>>({});
   const scrollMetricsRef = useRef<{ y: number; h: number }>({ y: 0, h: 0 });
   const seenIdsRef = useRef<Set<string>>(new Set());
@@ -634,6 +622,8 @@ export default function IndexScreen() {
     for (const p of profiles) {
       const layout = itemLayoutsRef.current[p.id];
       if (!layout) continue;
+      // Vu si au moins 40 % (max 120 px) du profil est entré à l'écran,
+      // y compris tous ceux déjà passés au-dessus
       if (layout.y + Math.min(layout.h * 0.4, 120) <= viewportBottom) {
         markSeen(p.id);
       }
@@ -672,7 +662,7 @@ export default function IndexScreen() {
     );
     setInteractionsTarget((prev) =>
       prev && prev.id === profileId
-        ? { ...prev, comments_count: Math.max(0, (p.comments_count || 0) + delta) }
+        ? { ...prev, comments_count: Math.max(0, (prev.comments_count || 0) + delta) }
         : prev
     );
   };
@@ -718,7 +708,7 @@ export default function IndexScreen() {
         { action: 'set_star', profile_id: interactionsTarget.id, stars },
         session.access_token
       );
-      if (!ok) throw new Error(json.error || t('interactions.star_save_error'));
+      if (!ok) throw new Error(json.error || 'Impossible d’enregistrer la note.');
 
       patchProfile(interactionsTarget.id, {
         stars_avg: Number(json.summary?.stars_avg ?? 0),
@@ -728,7 +718,7 @@ export default function IndexScreen() {
       markSeen(interactionsTarget.id);
       fetchInteractions(interactionsTarget.id);
     } catch (err: any) {
-      Alert.alert(t('common.error'), err.message || t('interactions.star_save_error'));
+      Alert.alert('Erreur', err.message || 'Impossible d’enregistrer la note.');
     } finally {
       setSubmittingStar(false);
     }
@@ -743,7 +733,7 @@ export default function IndexScreen() {
         { action: 'delete_star', profile_id: interactionsTarget.id },
         session.access_token
       );
-      if (!ok) throw new Error(json.error || t('interactions.star_delete_error'));
+      if (!ok) throw new Error(json.error || 'Impossible de retirer la note.');
 
       patchProfile(interactionsTarget.id, {
         stars_avg: Number(json.summary?.stars_avg ?? 0),
@@ -752,7 +742,7 @@ export default function IndexScreen() {
       });
       fetchInteractions(interactionsTarget.id);
     } catch (err: any) {
-      Alert.alert(t('common.error'), err.message || t('interactions.star_delete_error'));
+      Alert.alert('Erreur', err.message || 'Impossible de retirer la note.');
     } finally {
       setSubmittingStar(false);
     }
@@ -777,7 +767,7 @@ export default function IndexScreen() {
           { action: 'add_reply', comment_id: targetCommentId, content: trimmed },
           session.access_token
         );
-        if (!ok) throw new Error(json.error || t('interactions.reply_error'));
+        if (!ok) throw new Error(json.error || 'Impossible d’envoyer la réponse.');
 
         if (json.reply) {
           setCommentsList((prev) =>
@@ -794,14 +784,14 @@ export default function IndexScreen() {
           { action: 'add_comment', profile_id: interactionsTarget.id, content: trimmed },
           session.access_token
         );
-        if (!ok) throw new Error(json.error || t('interactions.comment_error'));
+        if (!ok) throw new Error(json.error || 'Impossible d’envoyer le commentaire.');
 
         if (json.comment) setCommentsList((prev) => [...prev, json.comment]);
         bumpCommentsCount(interactionsTarget.id, 1);
       }
       setCommentInput('');
     } catch (err: any) {
-      Alert.alert(t('common.error'), err.message || t('interactions.post_error'));
+      Alert.alert('Erreur', err.message || 'Impossible de publier le message.');
     } finally {
       setSubmittingComment(false);
     }
@@ -859,6 +849,7 @@ export default function IndexScreen() {
           full_name: fullName.trim(),
           email: email.trim().toLowerCase(),
           password,
+          language: i18next.language,
           account_type: accountType,
           objective_category: accountType === 'public' ? objectiveCategory : undefined,
           objective_description: accountType === 'public' ? objectiveDescription.trim() : undefined,
@@ -866,7 +857,7 @@ export default function IndexScreen() {
       });
 
       const json = await response.json();
-      if (!response.ok) throw new Error(json.error || t('auth.register_error'));
+      if (!response.ok) throw new Error(json.error || 'Échec de l’inscription.');
 
       setAuthMode('confirm_sent');
     } catch (err: any) {
@@ -890,8 +881,8 @@ export default function IndexScreen() {
       });
 
       const json = await response.json();
-      if (!response.ok) throw new Error(json.error || t('auth.resend_error'));
-      Alert.alert(t('common.email_sent'), t('auth.resend_success'));
+      if (!response.ok) throw new Error(json.error || 'Impossible de renvoyer l’email.');
+      Alert.alert('Email envoyé', 'Un nouvel email de confirmation vient d’être envoyé.');
     } catch (err: any) {
       setAuthError(err.message);
     } finally {
@@ -914,7 +905,7 @@ export default function IndexScreen() {
       });
 
       const json = await response.json();
-      if (!response.ok) throw new Error(json.error || t('auth.login_error'));
+      if (!response.ok) throw new Error(json.error || 'Identifiants incorrects.');
 
       const newSession: AuthSession = {
         access_token: json.access_token,
@@ -924,6 +915,16 @@ export default function IndexScreen() {
       };
 
       await persistSession(newSession);
+
+      // La langue enregistrée sur le compte s'applique à la connexion
+      const accountLanguage = json.profile?.language;
+      if (
+        typeof accountLanguage === 'string' &&
+        (SUPPORTED_LANGUAGES as readonly string[]).includes(accountLanguage)
+      ) {
+        i18next.changeLanguage(accountLanguage);
+        saveStoredLanguage(accountLanguage as AppLanguage);
+      }
       setAuthModalVisible(false);
       loadProfiles({ isRefresh: true, overrideToken: newSession.access_token });
 
@@ -960,7 +961,7 @@ export default function IndexScreen() {
       });
 
       const json = await response.json();
-      if (!response.ok) throw new Error(json.error || t('auth.forgot_error'));
+      if (!response.ok) throw new Error(json.error || 'Erreur lors de la demande.');
 
       setAuthMode('forgot_sent');
     } catch (err: any) {
@@ -976,7 +977,6 @@ export default function IndexScreen() {
 
   const renderProfileCard = ({ item }: { item: PublicProfile }) => {
     const cat = item.objective_category ? CATEGORY_CONFIG[item.objective_category] : null;
-    const catLabel = item.objective_category ? t(`categories.${item.objective_category}`) : '';
     const initials = item.full_name
       .split(' ')
       .map((part) => part[0])
@@ -985,6 +985,7 @@ export default function IndexScreen() {
       .toUpperCase();
     const showAvatarImage = Boolean(item.avatar_url && !failedAvatars[item.id]);
     const isNew = isRecentProfile(item.created_at);
+
     const accent = cat?.color ?? '#3B82F6';
 
     return (
@@ -1036,7 +1037,7 @@ export default function IndexScreen() {
               )}
               {isNew && (
                 <View style={styles.newBadge}>
-                  <Text style={styles.newBadgeText}>{t('home.new_badge')}</Text>
+                  <Text style={styles.newBadgeText}>Nouveau</Text>
                 </View>
               )}
             </View>
@@ -1045,25 +1046,23 @@ export default function IndexScreen() {
               {cat && (
                 <>
                   <Ionicons name={cat.icon} size={14} color={cat.color} />
-                  <Text style={[styles.itemCategory, { color: cat.color }]}>{catLabel}</Text>
+                  <Text style={[styles.itemCategory, { color: cat.color }]}>{cat.label}</Text>
                 </>
               )}
-              {item.is_online && (
-                <Text style={styles.onlineLabelText}>• {t('home.online')}</Text>
-              )}
+              {item.is_online && <Text style={styles.onlineLabelText}>• En ligne</Text>}
             </View>
           </View>
 
           <TouchableOpacity
             style={styles.ghostBtn}
-            accessibilityLabel={t('a11y.share_profile')}
+            accessibilityLabel="Partager le profil"
             onPress={() => handleShareProfile(item)}
           >
             <Ionicons name="share-social-outline" size={19} color="#93C5FD" />
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.ghostBtn}
-            accessibilityLabel={t('a11y.report')}
+            accessibilityLabel="Signaler"
             onPress={() => handleReportProfile(item)}
           >
             <Ionicons name="flag-outline" size={18} color="#94A3B8" />
@@ -1071,11 +1070,9 @@ export default function IndexScreen() {
         </View>
 
         <View style={[styles.itemObjective, { borderLeftColor: accent }]}>
-          <Text style={[styles.itemObjectiveLabel, { color: accent }]}>
-            {t('home.objective_label')}
-          </Text>
+          <Text style={[styles.itemObjectiveLabel, { color: accent }]}>Objectif</Text>
           <RenderVerifiedLinksText
-            text={item.objective_description || t('home.objective_empty')}
+            text={item.objective_description || 'Aucune description renseignée.'}
             isAuthorVerified={item.is_verified}
             textStyle={styles.itemObjectiveText}
           />
@@ -1085,7 +1082,7 @@ export default function IndexScreen() {
           <View style={styles.itemStats}>
             <TouchableOpacity
               style={styles.statBtn}
-              accessibilityLabel={t('a11y.view_ratings')}
+              accessibilityLabel="Voir les notes"
               onPress={() => openInteractionsModal(item, 'stars')}
             >
               <Ionicons name="star" size={19} color="#FBBF24" />
@@ -1097,7 +1094,7 @@ export default function IndexScreen() {
 
             <TouchableOpacity
               style={styles.statBtn}
-              accessibilityLabel={t('a11y.comments')}
+              accessibilityLabel="Commentaires"
               onPress={() => openInteractionsModal(item, 'comments')}
             >
               <Ionicons name="chatbubble-outline" size={20} color="#94A3B8" />
@@ -1108,7 +1105,7 @@ export default function IndexScreen() {
           <View style={styles.itemActions}>
             <TouchableOpacity
               style={styles.ghostBtn}
-              accessibilityLabel={t('a11y.expand_profile')}
+              accessibilityLabel="Agrandir le profil"
               onPress={() => openExpandedProfile(item)}
             >
               <Ionicons name="expand-outline" size={19} color="#CBD5E1" />
@@ -1120,7 +1117,7 @@ export default function IndexScreen() {
               onPress={() => handleOpenChat(item)}
             >
               <Ionicons name="chatbubble-ellipses" size={17} color="#FFFFFF" />
-              <Text style={styles.itemMessageText}>{t('home.message')}</Text>
+              <Text style={styles.itemMessageText}>Message</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -1131,9 +1128,6 @@ export default function IndexScreen() {
   const expandedCat = expandedProfile?.objective_category
     ? CATEGORY_CONFIG[expandedProfile.objective_category]
     : null;
-  const expandedCatLabel = expandedProfile?.objective_category
-    ? t(`categories.${expandedProfile.objective_category}`)
-    : '';
   const expandedInitials = (expandedProfile?.full_name || 'U')
     .split(' ')
     .map((p) => p[0])
@@ -1150,96 +1144,86 @@ export default function IndexScreen() {
 
       <View style={styles.header}>
         <View>
-          <Text style={styles.brandTitle}>{t('home.brand_title')}</Text>
-          <Text style={styles.brandSubtitle}>{t('home.brand_subtitle')}</Text>
+          <Text style={styles.brandTitle}>MEET</Text>
+          <Text style={styles.brandSubtitle}>Affaires • Amour • Amitié</Text>
         </View>
 
-        <View style={styles.headerActions}>
-          <TouchableOpacity
-            style={styles.langBtn}
-            accessibilityLabel="Language"
-            onPress={() => setLangModalVisible(true)}
-          >
-            <Ionicons name="globe-outline" size={16} color="#93C5FD" />
-            <Text style={styles.langBtnText}>{LANGUAGE_META[currentLang].short}</Text>
-          </TouchableOpacity>
+        {session ? (
+          <View style={styles.headerActions}>
+            <TouchableOpacity
+              style={styles.iconActionBtn}
+              accessibilityLabel="Amis et messages"
+              onPress={() => router.push('/conversations')}
+            >
+              <Ionicons name="people" size={20} color="#FFFFFF" />
+              {unreadCount > 0 && (
+                <View style={styles.headerUnreadDot}>
+                  <Text style={styles.headerUnreadText}>
+                    {unreadCount > 9 ? '9+' : unreadCount}
+                  </Text>
+                </View>
+              )}
+            </TouchableOpacity>
 
-          {session ? (
-            <>
-              <TouchableOpacity
-                style={styles.iconActionBtn}
-                accessibilityLabel={t('a11y.friends_messages')}
-                onPress={() => router.push('/conversations')}
-              >
-                <Ionicons name="people" size={20} color="#FFFFFF" />
-                {unreadCount > 0 && (
-                  <View style={styles.headerUnreadDot}>
-                    <Text style={styles.headerUnreadText}>
-                      {unreadCount > 9 ? '9+' : unreadCount}
-                    </Text>
-                  </View>
-                )}
-              </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.iconActionBtn}
+              accessibilityLabel="Notifications"
+              onPress={() => router.push('/notifications')}
+            >
+              <Ionicons name="notifications" size={20} color="#FFFFFF" />
+            </TouchableOpacity>
 
-              <TouchableOpacity
-                style={styles.iconActionBtn}
-                accessibilityLabel={t('a11y.notifications')}
-                onPress={() => router.push('/notifications')}
-              >
-                <Ionicons name="notifications" size={20} color="#FFFFFF" />
-              </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.iconActionBtn}
+              accessibilityLabel="Mon profil"
+              onPress={() => router.push('/profile')}
+            >
+              {session.profile?.avatar_url ? (
+                <Image
+                  source={{ uri: session.profile.avatar_url }}
+                  style={styles.headerAvatarImg}
+                />
+              ) : (
+                <Ionicons name="person-circle" size={22} color="#FFFFFF" />
+              )}
+            </TouchableOpacity>
 
-              <TouchableOpacity
-                style={styles.iconActionBtn}
-                accessibilityLabel={t('a11y.my_profile')}
-                onPress={() => router.push('/profile')}
-              >
-                {session.profile?.avatar_url ? (
-                  <Image
-                    source={{ uri: session.profile.avatar_url }}
-                    style={styles.headerAvatarImg}
-                  />
-                ) : (
-                  <Ionicons name="person-circle" size={22} color="#FFFFFF" />
-                )}
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.logoutIconBtn}
-                accessibilityLabel={t('a11y.logout')}
-                onPress={handleLogout}
-              >
-                <Ionicons name="log-out-outline" size={20} color="#FCA5A5" />
-              </TouchableOpacity>
-            </>
-          ) : (
-            <>
-              <TouchableOpacity
-                style={styles.loginBtn}
-                onPress={() => openAuthModal('login', null)}
-              >
-                <Text style={styles.loginBtnText}>{t('home.login')}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.registerBtn}
-                onPress={() => {
-                  setAccountType('public');
-                  openAuthModal('register', null);
-                }}
-              >
-                <Text style={styles.registerBtnText}>{t('home.register')}</Text>
-              </TouchableOpacity>
-            </>
-          )}
-        </View>
+            <TouchableOpacity
+              style={styles.logoutIconBtn}
+              accessibilityLabel="Déconnexion"
+              onPress={handleLogout}
+            >
+              <Ionicons name="log-out-outline" size={20} color="#FCA5A5" />
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <View style={styles.headerActions}>
+            <TouchableOpacity
+              style={styles.loginBtn}
+              onPress={() => openAuthModal('login', null)}
+            >
+              <Text style={styles.loginBtnText}>Connexion</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.registerBtn}
+              onPress={() => {
+                setAccountType('public');
+                openAuthModal('register', null);
+              }}
+            >
+              <Text style={styles.registerBtnText}>Inscription</Text>
+            </TouchableOpacity>
+          </View>
+        )}
       </View>
 
+      {/* RECHERCHE RÉSEAU + FILTRES */}
       <View style={styles.filterBar}>
         <View style={styles.searchBar}>
           <Ionicons name="search" size={18} color="#64748B" />
           <TextInput
             style={styles.searchInput}
-            placeholder={t('home.search_placeholder')}
+            placeholder="Rechercher par nom complet..."
             placeholderTextColor="#64748B"
             value={searchQuery}
             onChangeText={setSearchQuery}
@@ -1257,7 +1241,7 @@ export default function IndexScreen() {
           {searching && <ActivityIndicator size="small" color="#3B82F6" />}
           {searchQuery.length > 0 && (
             <TouchableOpacity
-              accessibilityLabel={t('a11y.clear_search')}
+              accessibilityLabel="Effacer la recherche"
               onPress={() => setSearchQuery('')}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
@@ -1281,7 +1265,7 @@ export default function IndexScreen() {
                 selectedCategory === 'all' && styles.filterChipTextActive,
               ]}
             >
-              {t('categories.all')}
+              Tous
             </Text>
           </TouchableOpacity>
 
@@ -1301,7 +1285,7 @@ export default function IndexScreen() {
                   style={{ marginRight: 6 }}
                 />
                 <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
-                  {t(`categories.${key}`)}
+                  {cfg.label}
                 </Text>
               </TouchableOpacity>
             );
@@ -1312,7 +1296,7 @@ export default function IndexScreen() {
       {loading ? (
         <View style={styles.centerState}>
           <ActivityIndicator size="large" color="#3B82F6" />
-          <Text style={styles.stateText}>{t('home.loading_profiles')}</Text>
+          <Text style={styles.stateText}>Chargement des profils publics...</Text>
         </View>
       ) : fetchError ? (
         <View style={styles.centerState}>
@@ -1327,7 +1311,7 @@ export default function IndexScreen() {
               })
             }
           >
-            <Text style={styles.retryButtonText}>{t('common.retry')}</Text>
+            <Text style={styles.retryButtonText}>Réessayer</Text>
           </TouchableOpacity>
         </View>
       ) : (
@@ -1361,16 +1345,16 @@ export default function IndexScreen() {
             searchQuery.trim() ? (
               <View style={[styles.centerState, { width: '100%' }]}>
                 <Ionicons name="search-outline" size={44} color="#64748B" />
-                <Text style={styles.stateText}>{t('home.no_search_results')}</Text>
+                <Text style={styles.stateText}>Aucun profil ne correspond à votre recherche.</Text>
               </View>
             ) : session ? (
               <View style={[styles.centerState, { width: '100%' }]}>
                 <Ionicons name="checkmark-done-circle-outline" size={56} color="#10B981" />
-                <Text style={styles.allSeenTitle}>{t('home.all_seen_title')}</Text>
+                <Text style={styles.allSeenTitle}>Vous avez tout vu !</Text>
                 <Text style={styles.stateText}>
                   {selectedCategory === 'all'
-                    ? t('home.all_seen_desc_all')
-                    : t('home.all_seen_desc_cat')}
+                    ? 'Vous avez regardé tous les profils disponibles. De nouveaux profils arrivent bientôt.'
+                    : 'Vous avez regardé tous les profils de cette catégorie. Essayez une autre catégorie ou revenez plus tard.'}
                 </Text>
                 <TouchableOpacity
                   style={styles.retryButton}
@@ -1378,13 +1362,13 @@ export default function IndexScreen() {
                     loadProfiles({ isRefresh: true, category: selectedCategory, search: searchQuery })
                   }
                 >
-                  <Text style={styles.retryButtonText}>{t('common.refresh')}</Text>
+                  <Text style={styles.retryButtonText}>Actualiser</Text>
                 </TouchableOpacity>
               </View>
             ) : (
               <View style={[styles.centerState, { width: '100%' }]}>
                 <Ionicons name="people-outline" size={44} color="#64748B" />
-                <Text style={styles.stateText}>{t('home.no_public_profiles')}</Text>
+                <Text style={styles.stateText}>Aucun compte public ne correspond à ce filtre.</Text>
               </View>
             )
           ) : (
@@ -1396,54 +1380,16 @@ export default function IndexScreen() {
               {session && !searchQuery.trim() && profiles.length < 100 && (
                 <View style={styles.endOfListBox}>
                   <Ionicons name="checkmark-done-circle-outline" size={30} color="#10B981" />
-                  <Text style={styles.allSeenTitle}>{t('home.end_of_list_title')}</Text>
-                  <Text style={styles.stateText}>{t('home.end_of_list_desc')}</Text>
+                  <Text style={styles.allSeenTitle}>Vous avez parcouru tous les profils</Text>
+                  <Text style={styles.stateText}>
+                    Il n’y en a plus à découvrir pour le moment. Revenez bientôt !
+                  </Text>
                 </View>
               )}
             </>
           )}
         </ScrollView>
       )}
-
-      {/* MODALE SÉLECTION DE LANGUE */}
-      <Modal
-        visible={langModalVisible}
-        animationType="fade"
-        transparent
-        onRequestClose={() => setLangModalVisible(false)}
-      >
-        <TouchableOpacity
-          style={styles.modalOverlay}
-          activeOpacity={1}
-          onPress={() => setLangModalVisible(false)}
-        >
-          <View style={[styles.modalCard, { maxWidth: 320 }]}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Language / Langue</Text>
-              <TouchableOpacity onPress={() => setLangModalVisible(false)}>
-                <Ionicons name="close" size={24} color="#94A3B8" />
-              </TouchableOpacity>
-            </View>
-
-            {SUPPORTED_LANGUAGES.map((code) => {
-              const selected = currentLang === code;
-              return (
-                <TouchableOpacity
-                  key={code}
-                  style={[styles.langOptionRow, selected && styles.langOptionRowActive]}
-                  onPress={() => handleSelectLanguage(code)}
-                >
-                  <Text style={styles.langOptionCode}>{LANGUAGE_META[code].short}</Text>
-                  <Text style={[styles.langOptionLabel, selected && { color: '#FFFFFF' }]}>
-                    {LANGUAGE_META[code].label}
-                  </Text>
-                  {selected && <Ionicons name="checkmark-circle" size={20} color="#3B82F6" />}
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </TouchableOpacity>
-      </Modal>
 
       {/* MODALE PROFIL AGRANDI */}
       <Modal
@@ -1455,7 +1401,7 @@ export default function IndexScreen() {
         <View style={styles.expandedOverlay}>
           <View style={styles.expandedCard}>
             <View style={styles.expandedTopBar}>
-              <Text style={styles.expandedHeaderTitle}>{t('home.full_profile')}</Text>
+              <Text style={styles.expandedHeaderTitle}>Profil complet</Text>
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 {expandedProfile && (
                   <TouchableOpacity
@@ -1478,7 +1424,7 @@ export default function IndexScreen() {
                   onPress={() => setExpandedProfile(null)}
                 >
                   <Ionicons name="contract-outline" size={18} color="#FFFFFF" />
-                  <Text style={styles.shrinkBtnText}>{t('home.shrink')}</Text>
+                  <Text style={styles.shrinkBtnText}>Rétrécir</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -1518,12 +1464,12 @@ export default function IndexScreen() {
                     >
                       <Ionicons name={expandedCat.icon} size={14} color={expandedCat.color} />
                       <Text style={[styles.categoryText, { color: expandedCat.color, fontSize: 13 }]}>
-                        {expandedCatLabel}
+                        {expandedCat.label}
                       </Text>
                     </View>
                   )}
                   {expandedProfile?.is_online && (
-                    <Text style={styles.onlineLabelText}>{t('home.online')}</Text>
+                    <Text style={styles.onlineLabelText}>En ligne</Text>
                   )}
                 </View>
 
@@ -1539,18 +1485,18 @@ export default function IndexScreen() {
                         : '–'}
                     </Text>
                     <Text style={styles.statSubText}>
-                      ({t('home.reviews_count', { count: expandedProfile.stars_count || 0 })}) ·{' '}
-                      {t('home.comments_count', { count: expandedProfile.comments_count || 0 })}
+                      ({expandedProfile.stars_count || 0} avis) · {expandedProfile.comments_count || 0}{' '}
+                      commentaires
                     </Text>
                   </TouchableOpacity>
                 )}
 
                 <View style={styles.expandedObjectiveBox}>
-                  <Text style={styles.objectiveLabel}>
-                    {t('home.objective_label').toUpperCase()}
-                  </Text>
+                  <Text style={styles.objectiveLabel}>OBJECTIF</Text>
                   <RenderVerifiedLinksText
-                    text={expandedProfile?.objective_description || t('home.objective_empty')}
+                    text={
+                      expandedProfile?.objective_description || 'Aucune description renseignée.'
+                    }
                     isAuthorVerified={Boolean(expandedProfile?.is_verified)}
                     textStyle={styles.expandedObjectiveText}
                   />
@@ -1563,7 +1509,7 @@ export default function IndexScreen() {
                     onPress={() => handleOpenChat(expandedProfile)}
                   >
                     <Ionicons name="chatbubble-ellipses" size={18} color="#FFFFFF" />
-                    <Text style={styles.messageButtonText}>{t('home.send_message')}</Text>
+                    <Text style={styles.messageButtonText}>Envoyer un message</Text>
                   </TouchableOpacity>
                 )}
               </View>
@@ -1604,9 +1550,7 @@ export default function IndexScreen() {
                     interactionsTab === 'comments' && styles.tabBtnTextActive,
                   ]}
                 >
-                  {t('interactions.comments_tab', {
-                    count: interactionsTarget?.comments_count || 0,
-                  })}
+                  Commentaires ({interactionsTarget?.comments_count || 0})
                 </Text>
               </TouchableOpacity>
 
@@ -1620,9 +1564,7 @@ export default function IndexScreen() {
                     interactionsTab === 'stars' && styles.tabBtnTextActive,
                   ]}
                 >
-                  {t('interactions.stars_tab', {
-                    count: interactionsTarget?.stars_count || 0,
-                  })}
+                  Étoiles ({interactionsTarget?.stars_count || 0})
                 </Text>
               </TouchableOpacity>
             </View>
@@ -1640,36 +1582,32 @@ export default function IndexScreen() {
                       : '–'}
                   </Text>
                   <View style={{ marginLeft: 14 }}>
-                    <StarRow
-                      value={Math.round(Number(interactionsTarget?.stars_avg || 0))}
-                      size={20}
-                    />
+                    <StarRow value={Math.round(Number(interactionsTarget?.stars_avg || 0))} size={20} />
                     <Text style={styles.ratingMetaText}>
-                      {t('interactions.reviews', { count: interactionsTarget?.stars_count || 0 })}
+                      {interactionsTarget?.stars_count || 0} avis
                     </Text>
                   </View>
                 </View>
 
                 <View style={styles.myRatingBox}>
                   <Text style={styles.myRatingLabel}>
-                    {session ? t('interactions.your_rating') : t('interactions.login_to_rate')}
+                    {session ? 'Votre note' : 'Connectez-vous pour noter ce profil'}
                   </Text>
                   <StarRow
                     value={interactionsTarget?.my_star || 0}
                     size={30}
                     onSelect={handleSetStar}
                     disabled={submittingStar}
-                    getLabel={(n) => t('a11y.star_count', { count: n })}
                   />
                   {session && interactionsTarget?.my_star ? (
                     <TouchableOpacity onPress={handleDeleteStar} disabled={submittingStar}>
-                      <Text style={styles.removeRatingText}>{t('interactions.remove_rating')}</Text>
+                      <Text style={styles.removeRatingText}>Retirer ma note</Text>
                     </TouchableOpacity>
                   ) : null}
                 </View>
 
                 {starsList.length === 0 ? (
-                  <Text style={styles.emptyInteractionText}>{t('interactions.no_ratings')}</Text>
+                  <Text style={styles.emptyInteractionText}>Aucune note pour le moment.</Text>
                 ) : (
                   starsList.map((row) => (
                     <View key={row.id} style={styles.interactionRow}>
@@ -1686,7 +1624,7 @@ export default function IndexScreen() {
                         )}
                       </View>
                       <Text style={[styles.interactionAuthor, { flex: 1 }]} numberOfLines={1}>
-                        {row.user?.full_name || t('common.user')}
+                        {row.user?.full_name || 'Utilisateur'}
                       </Text>
                       {row.user?.is_verified && (
                         <Ionicons
@@ -1705,7 +1643,9 @@ export default function IndexScreen() {
               <>
                 <ScrollView style={{ maxHeight: 320 }}>
                   {commentsList.length === 0 ? (
-                    <Text style={styles.emptyInteractionText}>{t('interactions.no_comments')}</Text>
+                    <Text style={styles.emptyInteractionText}>
+                      Aucun commentaire. Soyez le premier à commenter.
+                    </Text>
                   ) : (
                     commentsList.map((c) => {
                       const isVerifiedAuthor = Boolean(c.user?.is_verified);
@@ -1728,7 +1668,7 @@ export default function IndexScreen() {
 
                             <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}>
                               <Text style={styles.interactionAuthor}>
-                                {c.user?.full_name || t('common.user')}
+                                {c.user?.full_name || 'Utilisateur'}
                               </Text>
                               {isVerifiedAuthor && (
                                 <Ionicons
@@ -1758,7 +1698,7 @@ export default function IndexScreen() {
                               style={styles.replyBtn}
                               onPress={() => setReplyTarget(c)}
                             >
-                              <Text style={styles.replyBtnText}>{t('interactions.reply')}</Text>
+                              <Text style={styles.replyBtnText}>Répondre</Text>
                             </TouchableOpacity>
                           )}
 
@@ -1777,7 +1717,7 @@ export default function IndexScreen() {
                                 >
                                   <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
                                     <Text style={styles.replyAuthor}>
-                                      {r.user?.full_name || t('common.user')}
+                                      {r.user?.full_name || 'Utilisateur'}
                                     </Text>
                                     {replyVerified && (
                                       <Ionicons
@@ -1813,9 +1753,7 @@ export default function IndexScreen() {
                     {replyTarget && (
                       <View style={styles.replyChip}>
                         <Text style={styles.replyChipText} numberOfLines={1}>
-                          {t('interactions.replying_to', {
-                            name: replyTarget.user?.full_name || t('common.user'),
-                          })}
+                          Réponse à {replyTarget.user?.full_name || 'Utilisateur'}
                         </Text>
                         <TouchableOpacity onPress={() => setReplyTarget(null)}>
                           <Ionicons name="close-circle" size={18} color="#94A3B8" />
@@ -1826,9 +1764,7 @@ export default function IndexScreen() {
                       <TextInput
                         style={styles.commentInput}
                         placeholder={
-                          replyTarget
-                            ? t('interactions.reply_placeholder')
-                            : t('interactions.comment_placeholder')
+                          replyTarget ? 'Écrire une réponse...' : 'Écrire un commentaire...'
                         }
                         placeholderTextColor="#64748B"
                         value={commentInput}
@@ -1857,7 +1793,7 @@ export default function IndexScreen() {
                     }}
                   >
                     <Text style={styles.loginToCommentText}>
-                      {t('interactions.login_to_comment')}
+                      Connectez-vous pour noter ou commenter
                     </Text>
                   </TouchableOpacity>
                 )}
@@ -1883,12 +1819,12 @@ export default function IndexScreen() {
               <Text style={styles.modalTitle}>
                 {authMode === 'register' &&
                   (pendingChatTarget
-                    ? t('auth.message_to_title', { name: pendingChatTarget.full_name })
-                    : t('auth.register_title'))}
-                {authMode === 'confirm_sent' && t('auth.confirm_email_title')}
-                {authMode === 'login' && t('auth.login_title')}
-                {authMode === 'forgot' && t('auth.forgot_title')}
-                {authMode === 'forgot_sent' && t('auth.forgot_sent_title')}
+                    ? `Écrire à ${pendingChatTarget.full_name}`
+                    : 'Créer un compte')}
+                {authMode === 'confirm_sent' && 'Confirmez votre email'}
+                {authMode === 'login' && 'Connexion'}
+                {authMode === 'forgot' && 'Mot de passe oublié'}
+                {authMode === 'forgot_sent' && 'Email envoyé'}
               </Text>
               <TouchableOpacity onPress={() => setAuthModalVisible(false)}>
                 <Ionicons name="close" size={24} color="#94A3B8" />
@@ -1904,7 +1840,7 @@ export default function IndexScreen() {
 
               {authMode === 'register' && (
                 <>
-                  <Text style={styles.inputLabel}>{t('auth.account_type')}</Text>
+                  <Text style={styles.inputLabel}>Type de compte</Text>
                   <View style={styles.accountTypeSwitch}>
                     <TouchableOpacity
                       style={[
@@ -1919,7 +1855,7 @@ export default function IndexScreen() {
                           accountType === 'public' && styles.typeOptionTextActive,
                         ]}
                       >
-                        {t('auth.account_public')}
+                        Compte Public (Visible)
                       </Text>
                     </TouchableOpacity>
 
@@ -1936,24 +1872,24 @@ export default function IndexScreen() {
                           accountType === 'private' && styles.typeOptionTextActive,
                         ]}
                       >
-                        {t('auth.account_private')}
+                        Compte Privé
                       </Text>
                     </TouchableOpacity>
                   </View>
 
-                  <Text style={styles.inputLabel}>{t('auth.full_name')}</Text>
+                  <Text style={styles.inputLabel}>Nom complet</Text>
                   <TextInput
                     style={styles.input}
-                    placeholder={t('auth.full_name_placeholder')}
+                    placeholder="Ex: Sébastien Ebo"
                     placeholderTextColor="#64748B"
                     value={fullName}
                     onChangeText={setFullName}
                   />
 
-                  <Text style={styles.inputLabel}>{t('auth.email')}</Text>
+                  <Text style={styles.inputLabel}>Adresse Email</Text>
                   <TextInput
                     style={styles.input}
-                    placeholder={t('auth.email_placeholder')}
+                    placeholder="exemple@email.com"
                     placeholderTextColor="#64748B"
                     keyboardType="email-address"
                     autoCapitalize="none"
@@ -1961,10 +1897,10 @@ export default function IndexScreen() {
                     onChangeText={setEmail}
                   />
 
-                  <Text style={styles.inputLabel}>{t('auth.password')}</Text>
+                  <Text style={styles.inputLabel}>Mot de passe</Text>
                   <TextInput
                     style={styles.input}
-                    placeholder={t('auth.password_placeholder')}
+                    placeholder="Minimum 6 caractères"
                     placeholderTextColor="#64748B"
                     secureTextEntry
                     value={password}
@@ -1973,7 +1909,7 @@ export default function IndexScreen() {
 
                   {accountType === 'public' && (
                     <>
-                      <Text style={styles.inputLabel}>{t('auth.your_objective')}</Text>
+                      <Text style={styles.inputLabel}>Votre objectif</Text>
                       <View style={styles.categoryPickerRow}>
                         {(Object.keys(CATEGORY_CONFIG) as ObjectiveCategory[]).map((key) => {
                           const cfg = CATEGORY_CONFIG[key];
@@ -1998,17 +1934,17 @@ export default function IndexScreen() {
                                   selected && { color: cfg.color },
                                 ]}
                               >
-                                {t(`categories.${key}`)}
+                                {cfg.label}
                               </Text>
                             </TouchableOpacity>
                           );
                         })}
                       </View>
 
-                      <Text style={styles.inputLabel}>{t('auth.objective_desc')}</Text>
+                      <Text style={styles.inputLabel}>Description de votre objectif</Text>
                       <TextInput
                         style={[styles.input, styles.textArea]}
-                        placeholder={t('auth.objective_placeholder')}
+                        placeholder="Décrivez clairement la relation recherchée..."
                         placeholderTextColor="#64748B"
                         multiline
                         numberOfLines={3}
@@ -2026,7 +1962,7 @@ export default function IndexScreen() {
                     {authLoading ? (
                       <ActivityIndicator color="#FFFFFF" />
                     ) : (
-                      <Text style={styles.submitBtnText}>{t('auth.register_btn')}</Text>
+                      <Text style={styles.submitBtnText}>S'inscrire</Text>
                     )}
                   </TouchableOpacity>
 
@@ -2037,7 +1973,7 @@ export default function IndexScreen() {
                       setAuthMode('login');
                     }}
                   >
-                    <Text style={styles.switchLinkText}>{t('auth.already_registered')}</Text>
+                    <Text style={styles.switchLinkText}>Déjà inscrit ? Se connecter</Text>
                   </TouchableOpacity>
                 </>
               )}
@@ -2045,9 +1981,11 @@ export default function IndexScreen() {
               {authMode === 'confirm_sent' && (
                 <View style={styles.infoPanel}>
                   <Ionicons name="mail-unread-outline" size={44} color="#3B82F6" />
-                  <Text style={styles.infoPanelTitle}>{t('auth.check_inbox')}</Text>
+                  <Text style={styles.infoPanelTitle}>Vérifiez votre boîte mail</Text>
                   <Text style={styles.helperTextCenter}>
-                    {t('auth.confirm_sent_desc', { email })}
+                    Un email de confirmation a été envoyé à{' '}
+                    <Text style={styles.emailHighlight}>{email}</Text>. Ouvrez le lien dans
+                    l’email pour activer votre compte, puis connectez-vous.
                   </Text>
 
                   <TouchableOpacity
@@ -2057,7 +1995,7 @@ export default function IndexScreen() {
                       setAuthMode('login');
                     }}
                   >
-                    <Text style={styles.submitBtnText}>{t('auth.go_to_login')}</Text>
+                    <Text style={styles.submitBtnText}>Aller à la connexion</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
@@ -2065,17 +2003,17 @@ export default function IndexScreen() {
                     onPress={handleResendConfirmation}
                     disabled={authLoading}
                   >
-                    <Text style={styles.switchLinkText}>{t('auth.resend_confirmation')}</Text>
+                    <Text style={styles.switchLinkText}>Renvoyer l’email de confirmation</Text>
                   </TouchableOpacity>
                 </View>
               )}
 
               {authMode === 'login' && (
                 <>
-                  <Text style={styles.inputLabel}>{t('auth.email')}</Text>
+                  <Text style={styles.inputLabel}>Adresse Email</Text>
                   <TextInput
                     style={styles.input}
-                    placeholder={t('auth.email_placeholder')}
+                    placeholder="exemple@email.com"
                     placeholderTextColor="#64748B"
                     keyboardType="email-address"
                     autoCapitalize="none"
@@ -2083,10 +2021,10 @@ export default function IndexScreen() {
                     onChangeText={setEmail}
                   />
 
-                  <Text style={styles.inputLabel}>{t('auth.password')}</Text>
+                  <Text style={styles.inputLabel}>Mot de passe</Text>
                   <TextInput
                     style={styles.input}
-                    placeholder={t('auth.password_login_placeholder')}
+                    placeholder="Votre mot de passe"
                     placeholderTextColor="#64748B"
                     secureTextEntry
                     value={password}
@@ -2100,7 +2038,7 @@ export default function IndexScreen() {
                       setAuthMode('forgot');
                     }}
                   >
-                    <Text style={styles.forgotLinkText}>{t('auth.forgot_link')}</Text>
+                    <Text style={styles.forgotLinkText}>Mot de passe oublié ?</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
@@ -2111,7 +2049,7 @@ export default function IndexScreen() {
                     {authLoading ? (
                       <ActivityIndicator color="#FFFFFF" />
                     ) : (
-                      <Text style={styles.submitBtnText}>{t('auth.login_btn')}</Text>
+                      <Text style={styles.submitBtnText}>Se connecter</Text>
                     )}
                   </TouchableOpacity>
 
@@ -2122,19 +2060,21 @@ export default function IndexScreen() {
                       setAuthMode('register');
                     }}
                   >
-                    <Text style={styles.switchLinkText}>{t('auth.no_account')}</Text>
+                    <Text style={styles.switchLinkText}>Pas encore de compte ? S'inscrire</Text>
                   </TouchableOpacity>
                 </>
               )}
 
               {authMode === 'forgot' && (
                 <>
-                  <Text style={styles.helperText}>{t('auth.forgot_desc')}</Text>
+                  <Text style={styles.helperText}>
+                    Entrez votre adresse email pour recevoir un lien de réinitialisation de mot de passe.
+                  </Text>
 
-                  <Text style={styles.inputLabel}>{t('auth.email')}</Text>
+                  <Text style={styles.inputLabel}>Adresse Email</Text>
                   <TextInput
                     style={styles.input}
-                    placeholder={t('auth.email_placeholder')}
+                    placeholder="exemple@email.com"
                     placeholderTextColor="#64748B"
                     keyboardType="email-address"
                     autoCapitalize="none"
@@ -2150,7 +2090,7 @@ export default function IndexScreen() {
                     {authLoading ? (
                       <ActivityIndicator color="#FFFFFF" />
                     ) : (
-                      <Text style={styles.submitBtnText}>{t('auth.send_email_btn')}</Text>
+                      <Text style={styles.submitBtnText}>Envoyer l'email</Text>
                     )}
                   </TouchableOpacity>
 
@@ -2158,7 +2098,7 @@ export default function IndexScreen() {
                     style={styles.switchLink}
                     onPress={() => setAuthMode('login')}
                   >
-                    <Text style={styles.switchLinkText}>{t('auth.back_to_login')}</Text>
+                    <Text style={styles.switchLinkText}>Retour à la connexion</Text>
                   </TouchableOpacity>
                 </>
               )}
@@ -2166,9 +2106,10 @@ export default function IndexScreen() {
               {authMode === 'forgot_sent' && (
                 <View style={styles.infoPanel}>
                   <Ionicons name="checkmark-circle-outline" size={44} color="#10B981" />
-                  <Text style={styles.infoPanelTitle}>{t('auth.reset_link_sent')}</Text>
+                  <Text style={styles.infoPanelTitle}>Lien de réinitialisation envoyé</Text>
                   <Text style={styles.helperTextCenter}>
-                    {t('auth.reset_sent_desc', { email })}
+                    Consultez votre boîte mail (<Text style={styles.emailHighlight}>{email}</Text>)
+                    et cliquez sur le lien reçu pour définir votre nouveau mot de passe.
                   </Text>
 
                   <TouchableOpacity
@@ -2178,7 +2119,7 @@ export default function IndexScreen() {
                       setAuthMode('login');
                     }}
                   >
-                    <Text style={styles.submitBtnText}>{t('auth.back_to_login')}</Text>
+                    <Text style={styles.submitBtnText}>Retour à la connexion</Text>
                   </TouchableOpacity>
                 </View>
               )}
@@ -2187,7 +2128,7 @@ export default function IndexScreen() {
         </KeyboardAvoidingView>
       </Modal>
 
-      {/* MODALE CONFIRMATION SIGNALEMENT */}
+      {/* MODALE CONFIRMATION SIGNALEMENT (Web & Mobile) */}
       <Modal
         visible={Boolean(reportTarget)}
         animationType="fade"
@@ -2197,14 +2138,16 @@ export default function IndexScreen() {
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>{t('report.confirm_title')}</Text>
+              <Text style={styles.modalTitle}>Confirmer le signalement</Text>
               <TouchableOpacity onPress={() => setReportTarget(null)}>
                 <Ionicons name="close" size={24} color="#94A3B8" />
               </TouchableOpacity>
             </View>
 
             <Text style={styles.helperText}>
-              {t('report.confirm_text', { name: reportTarget?.full_name || '' })}
+              Êtes-vous sûr de vouloir signaler le profil de{' '}
+              <Text style={styles.emailHighlight}>{reportTarget?.full_name}</Text> ?
+              À partir de 3 signalements, ce profil sera automatiquement masqué.
             </Text>
 
             <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
@@ -2213,7 +2156,7 @@ export default function IndexScreen() {
                 onPress={() => setReportTarget(null)}
                 disabled={reportLoading}
               >
-                <Text style={styles.detailsButtonText}>{t('common.cancel')}</Text>
+                <Text style={styles.detailsButtonText}>Annuler</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -2224,7 +2167,7 @@ export default function IndexScreen() {
                 {reportLoading ? (
                   <ActivityIndicator color="#FFFFFF" size="small" />
                 ) : (
-                  <Text style={styles.messageButtonText}>{t('report.confirm_btn')}</Text>
+                  <Text style={styles.messageButtonText}>Oui, signaler</Text>
                 )}
               </TouchableOpacity>
             </View>
@@ -2265,51 +2208,7 @@ const styles = StyleSheet.create({
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-  },
-  langBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 9,
-    paddingVertical: 7,
-    borderRadius: 10,
-    backgroundColor: 'rgba(59, 130, 246, 0.14)',
-    borderWidth: 1,
-    borderColor: 'rgba(59, 130, 246, 0.35)',
-  },
-  langBtnText: {
-    color: '#E2E8F0',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  langOptionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    borderRadius: 12,
-    marginBottom: 8,
-    backgroundColor: '#070E26',
-    borderWidth: 1,
-    borderColor: 'rgba(148, 163, 184, 0.2)',
-  },
-  langOptionRowActive: {
-    backgroundColor: 'rgba(59, 130, 246, 0.2)',
-    borderColor: '#3B82F6',
-  },
-  langOptionCode: {
-    color: '#93C5FD',
-    fontSize: 12,
-    fontWeight: '800',
-    width: 26,
-  },
-  langOptionLabel: {
-    flex: 1,
-    color: '#CBD5E1',
-    fontSize: 15,
-    fontWeight: '600',
+    gap: 10,
   },
   loginBtn: {
     paddingHorizontal: 12,
@@ -2634,6 +2533,30 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
   },
+  card: {
+    backgroundColor: '#0D1B4B',
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: CARD_GAP,
+    borderWidth: 1,
+    borderColor: 'rgba(59, 130, 246, 0.25)',
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  avatar: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: 'rgba(59, 130, 246, 0.2)',
+    borderWidth: 1.5,
+    borderColor: '#3B82F6',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+    position: 'relative',
+  },
   avatarImage: {
     width: '100%',
     height: '100%',
@@ -2663,6 +2586,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flexWrap: 'wrap',
   },
+  fullName: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: '#FFFFFF',
+    flexShrink: 1,
+  },
   verifiedIcon: {
     marginLeft: 6,
   },
@@ -2691,6 +2620,12 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
+  topRightIcons: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginLeft: 6,
+  },
   miniIconBtn: {
     width: 34,
     height: 34,
@@ -2714,12 +2649,57 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
+  objectiveBox: {
+    marginTop: 14,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: 'rgba(7, 14, 38, 0.65)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.06)',
+  },
   objectiveLabel: {
     fontSize: 10,
     fontWeight: '800',
     color: '#F59E0B',
     letterSpacing: 1,
     marginBottom: 4,
+  },
+  objectiveDescription: {
+    fontSize: 14,
+    color: '#E2E8F0',
+    lineHeight: 20,
+  },
+  socialBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 12,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  socialLeftGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  socialActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 4,
+    paddingHorizontal: 4,
+  },
+  socialCountText: {
+    color: '#CBD5E1',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  cardButtonsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 12,
   },
   detailsButton: {
     backgroundColor: 'rgba(255, 255, 255, 0.07)',
@@ -3076,6 +3056,10 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     textAlign: 'center',
     marginBottom: 12,
+  },
+  emailHighlight: {
+    color: '#FFFFFF',
+    fontWeight: '700',
   },
   inputLabel: {
     color: '#CBD5E1',
