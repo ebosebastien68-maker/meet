@@ -1,7 +1,9 @@
+// i18n/index.ts
 import i18next from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import * as Localization from 'expo-localization';
 
+import { getStoredLanguage } from '../services/storage';
 import fr from './locales/fr.json';
 import en from './locales/en.json';
 import es from './locales/es.json';
@@ -36,6 +38,13 @@ i18next
     interpolation: {
       escapeValue: false,
     },
+  })
+  .then(async () => {
+    // Applique la langue choisie auparavant par l'utilisateur (sinon : langue de l'appareil)
+    const storedLanguage = await getStoredLanguage();
+    if (storedLanguage && storedLanguage !== i18next.language) {
+      await i18next.changeLanguage(storedLanguage);
+    }
   });
 
 export default i18next;
