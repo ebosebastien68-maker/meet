@@ -1,5 +1,5 @@
 // app/index.tsx — MEET
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import {
   StyleSheet,
   Text,
@@ -33,11 +33,14 @@ import AuthModal, {
 const SESSION_STORAGE_KEY = '@new_relation_user_session';
 const SEARCH_DEBOUNCE_MS = 350;
 
+// Pagination & intervalle d'affichage des annonces au fil du scroll
+const PROFILES_PAGE_SIZE = 15;
+const ANNOUNCEMENTS_PAGE_SIZE = 10;
+const ANNOUNCEMENT_INTERVAL = 3; // 1 annonce tous les 3 profils
+
 // Mise en page adaptative des cartes
 const LIST_PADDING = 16;
 const CARD_GAP = 14;
-const MAX_CONTENT_WIDTH = 1400;
-const MIN_CARD_WIDTH = 320;
 
 interface PublicProfile {
   id: string;
@@ -58,16 +61,39 @@ interface PublicProfile {
   my_star: number | null;
 }
 
+interface AnnouncementItem {
+  id: string;
+  profile_id: string;
+  profile_full_name?: string | null;
+  profile_slug?: string | null;
+  profile_avatar_url?: string | null;
+  profile_is_verified?: boolean;
+  profile_language?: string | null;
+  title: string;
+  content: string;
+  image_urls: string[];
+  video_urls: string[];
+  link_url: string | null;
+  link_title: string | null;
+  likes_count: number;
+  comments_count: number;
+  liked_by_me: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
 interface InteractionUser {
   id: string;
   full_name: string;
-  avatar_url: string | null;
   is_verified: boolean;
   account_type: AccountType;
+  language?: string;
 }
 
 interface ProfileStarItem {
   id: string;
+  author_id?: string;
+  full_name?: string;
   stars: number;
   created_at: string;
   updated_at: string;
@@ -77,6 +103,8 @@ interface ProfileStarItem {
 interface ProfileReplyItem {
   id: string;
   comment_id: string;
+  author_id?: string;
+  full_name?: string;
   content: string;
   created_at: string;
   updated_at: string;
@@ -85,18 +113,48 @@ interface ProfileReplyItem {
 
 interface ProfileCommentItem {
   id: string;
+  author_id?: string;
+  full_name?: string;
   content: string;
   created_at: string;
   user: InteractionUser | null;
   replies: ProfileReplyItem[];
 }
 
-interface StarsSummary {
-  stars_avg: number;
-  stars_count: number;
-  stars_sum: number;
-  views_count: number;
+interface AnnouncementLikeItem {
+  id: string;
+  announcement_id: string;
+  author_id: string;
+  full_name: string;
+  created_at: string;
+  user: InteractionUser | null;
 }
+
+interface AnnouncementReplyItem {
+  id: string;
+  comment_id: string;
+  author_id?: string;
+  full_name?: string;
+  content: string;
+  created_at: string;
+  updated_at: string;
+  user: InteractionUser | null;
+}
+
+interface AnnouncementCommentItem {
+  id: string;
+  announcement_id?: string;
+  author_id?: string;
+  full_name?: string;
+  content: string;
+  created_at: string;
+  user: InteractionUser | null;
+  replies: AnnouncementReplyItem[];
+}
+
+type FeedEntry =
+  | { type: 'profile'; key: string; data: PublicProfile }
+  | { type: 'announcement'; key: string; data: AnnouncementItem };
 
 const URL_SPLIT_REGEX = /(https?:\/\/[^\s]+|www\.[^\s]+)/gi;
 const URL_TEST_REGEX = /^(https?:\/\/|www\.)/i;
@@ -186,6 +244,10 @@ export default function IndexScreen() {
   const router = useRouter();
 
   const [profiles, setProfiles] = useState<PublicProfile[]>([]);
+  const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
+  const [hasMoreProfiles, setHasMoreProfiles] = useState<boolean>(true);
+  const [hasMoreAnnouncements, setHasMoreAnnouncements] = useState<boolean>(true);
+  const [loadingMore, setLoadingMore] = useState<boolean>(false);
 
   const [loading, setLoading] = useState<boolean>(true);
   const [searching, setSearching] = useState<boolean>(false);
@@ -200,12 +262,13 @@ export default function IndexScreen() {
 
   const [expandedProfile, setExpandedProfile] = useState<PublicProfile | null>(null);
 
-  // Modale d'authentification (gérée par components/AuthModal.tsx)
+  // Modale d'authentification
   const [authModalVisible, setAuthModalVisible] = useState<boolean>(false);
   const [authInitialMode, setAuthInitialMode] = useState<'login' | 'register'>('register');
   const [authInitialAccountType, setAuthInitialAccountType] = useState<AccountType>('public');
   const [pendingChatTarget, setPendingChatTarget] = useState<PublicProfile | null>(null);
 
+  // Modale interactions profil (étoiles & commentaires)
   const [interactionsTarget, setInteractionsTarget] = useState<PublicProfile | null>(null);
   const [interactionsTab, setInteractionsTab] = useState<'comments' | 'stars'>('comments');
   const [loadingInteractions, setLoadingInteractions] = useState<boolean>(false);
@@ -216,11 +279,25 @@ export default function IndexScreen() {
   const [submittingStar, setSubmittingStar] = useState<boolean>(false);
   const [replyTarget, setReplyTarget] = useState<ProfileCommentItem | null>(null);
 
+  // Modale interactions annonce (likes, commentaires & réponses)
+  const [announcementTarget, setAnnouncementTarget] = useState<AnnouncementItem | null>(null);
+  const [announcementTab, setAnnouncementTab] = useState<'comments' | 'likes'>('comments');
+  const [loadingAnnouncementInteractions, setLoadingAnnouncementInteractions] = useState<boolean>(false);
+  const [announcementLikesList, setAnnouncementLikesList] = useState<AnnouncementLikeItem[]>([]);
+  const [announcementCommentsList, setAnnouncementCommentsList] = useState<AnnouncementCommentItem[]>([]);
+  const [announcementCommentInput, setAnnouncementCommentInput] = useState<string>('');
+  const [submittingAnnouncementComment, setSubmittingAnnouncementComment] = useState<boolean>(false);
+  const [announcementReplyTarget, setAnnouncementReplyTarget] = useState<AnnouncementCommentItem | null>(null);
+  const [likingAnnouncementIds, setLikingAnnouncementIds] = useState<Record<string, boolean>>({});
+
   const [reportTarget, setReportTarget] = useState<PublicProfile | null>(null);
   const [reportLoading, setReportLoading] = useState<boolean>(false);
 
   const requestSeqRef = useRef<number>(0);
   const hasMountedRef = useRef<boolean>(false);
+  const loadingMoreRef = useRef<boolean>(false);
+  const profilesOffsetRef = useRef<number>(0);
+  const announcementsOffsetRef = useRef<number>(0);
 
   const fetchUnreadCount = useCallback(async (token?: string | null) => {
     if (!token) {
@@ -271,7 +348,19 @@ export default function IndexScreen() {
     }
   };
 
-  const loadProfiles = useCallback(
+  const callProfilesApi = useCallback(async (body: Record<string, any>, token?: string | null) => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch(`${API_BASE_URL}/profiles/public`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+    });
+    const json: any = await res.json().catch(() => ({}));
+    return { ok: res.ok, json };
+  }, []);
+
+  const loadFeed = useCallback(
     async (options?: {
       isRefresh?: boolean;
       isSearch?: boolean;
@@ -301,38 +390,56 @@ export default function IndexScreen() {
         const activeToken =
           options?.overrideToken !== undefined ? options.overrideToken : session?.access_token ?? null;
 
-        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-        if (activeToken) headers.Authorization = `Bearer ${activeToken}`;
-
-        const payload: Record<string, any> = {
+        const profilePayload: Record<string, any> = {
           action: 'list',
-          limit: 100,
+          limit: PROFILES_PAGE_SIZE,
           offset: 0,
         };
+        if (activeCategory !== 'all') profilePayload.category = activeCategory;
+        if (activeSearch) profilePayload.search = activeSearch;
 
-        if (activeCategory !== 'all') {
-          payload.category = activeCategory;
-        }
+        const announcementsPromise = activeSearch
+          ? Promise.resolve({ ok: true, json: { announcements: [] } })
+          : callProfilesApi(
+              {
+                action: 'list_announcements',
+                limit: ANNOUNCEMENTS_PAGE_SIZE,
+                offset: 0,
+              },
+              activeToken
+            );
 
-        if (activeSearch) {
-          payload.search = activeSearch;
-        }
+        const [profilesRes, announcementsRes] = await Promise.all([
+          callProfilesApi(profilePayload, activeToken),
+          announcementsPromise,
+        ]);
 
-        const response = await fetch(`${API_BASE_URL}/profiles/public`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(payload),
-        });
-
-        const json = await response.json();
-        if (!response.ok) {
-          throw new Error(json.error || 'Erreur lors du chargement des profils.');
+        if (!profilesRes.ok) {
+          throw new Error(profilesRes.json.error || 'Erreur lors du chargement des profils.');
         }
 
         if (seq !== requestSeqRef.current) return;
 
+        const newProfiles: PublicProfile[] = profilesRes.json.profiles || [];
+        const newAnnouncements: AnnouncementItem[] = announcementsRes.ok
+          ? announcementsRes.json.announcements || []
+          : [];
+
         setFailedAvatars({});
-        setProfiles(json.profiles || []);
+        setProfiles(newProfiles);
+        profilesOffsetRef.current = newProfiles.length;
+        setHasMoreProfiles(newProfiles.length === PROFILES_PAGE_SIZE);
+
+        if (!activeSearch) {
+          setAnnouncements(newAnnouncements);
+          announcementsOffsetRef.current = newAnnouncements.length;
+          setHasMoreAnnouncements(newAnnouncements.length === ANNOUNCEMENTS_PAGE_SIZE);
+        } else {
+          setAnnouncements([]);
+          announcementsOffsetRef.current = 0;
+          setHasMoreAnnouncements(false);
+        }
+
         if (activeToken) {
           fetchUnreadCount(activeToken);
         }
@@ -347,8 +454,91 @@ export default function IndexScreen() {
         }
       }
     },
-    [selectedCategory, searchQuery, session?.access_token, fetchUnreadCount, profiles.length]
+    [selectedCategory, searchQuery, session?.access_token, fetchUnreadCount, callProfilesApi, profiles.length]
   );
+
+  const loadMoreFeed = useCallback(async () => {
+    if (loadingMoreRef.current || loading || refreshing || searching) return;
+    const isSearching = Boolean(searchQuery.trim());
+    if (!hasMoreProfiles && (isSearching || !hasMoreAnnouncements)) return;
+
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+
+    try {
+      const token = session?.access_token ?? null;
+      const tasks: Promise<any>[] = [];
+
+      if (hasMoreProfiles) {
+        const profilePayload: Record<string, any> = {
+          action: 'list',
+          limit: PROFILES_PAGE_SIZE,
+          offset: profilesOffsetRef.current,
+        };
+        if (selectedCategory !== 'all') profilePayload.category = selectedCategory;
+        if (isSearching) profilePayload.search = searchQuery.trim();
+        tasks.push(callProfilesApi(profilePayload, token));
+      } else {
+        tasks.push(Promise.resolve(null));
+      }
+
+      if (!isSearching && hasMoreAnnouncements) {
+        tasks.push(
+          callProfilesApi(
+            {
+              action: 'list_announcements',
+              limit: ANNOUNCEMENTS_PAGE_SIZE,
+              offset: announcementsOffsetRef.current,
+            },
+            token
+          )
+        );
+      } else {
+        tasks.push(Promise.resolve(null));
+      }
+
+      const [profilesRes, announcementsRes] = await Promise.all(tasks);
+
+      if (profilesRes?.ok) {
+        const incoming: PublicProfile[] = profilesRes.json.profiles || [];
+        profilesOffsetRef.current += incoming.length;
+        setHasMoreProfiles(incoming.length === PROFILES_PAGE_SIZE);
+        if (incoming.length > 0) {
+          setProfiles((prev) => {
+            const seen = new Set(prev.map((p) => p.id));
+            return [...prev, ...incoming.filter((p) => !seen.has(p.id))];
+          });
+        }
+      }
+
+      if (announcementsRes?.ok) {
+        const incomingAnn: AnnouncementItem[] = announcementsRes.json.announcements || [];
+        announcementsOffsetRef.current += incomingAnn.length;
+        setHasMoreAnnouncements(incomingAnn.length === ANNOUNCEMENTS_PAGE_SIZE);
+        if (incomingAnn.length > 0) {
+          setAnnouncements((prev) => {
+            const seen = new Set(prev.map((a) => a.id));
+            return [...prev, ...incomingAnn.filter((a) => !seen.has(a.id))];
+          });
+        }
+      }
+    } catch {
+      // Ignorer
+    } finally {
+      loadingMoreRef.current = false;
+      setLoadingMore(false);
+    }
+  }, [
+    loading,
+    refreshing,
+    searching,
+    hasMoreProfiles,
+    hasMoreAnnouncements,
+    selectedCategory,
+    searchQuery,
+    session?.access_token,
+    callProfilesApi,
+  ]);
 
   const handleLogout = async () => {
     const performLogout = async () => {
@@ -359,7 +549,7 @@ export default function IndexScreen() {
       } catch {
         // Ignorer
       }
-      loadProfiles({ isRefresh: true, overrideToken: null });
+      loadFeed({ isRefresh: true, overrideToken: null });
     };
 
     if (Platform.OS === 'web') {
@@ -376,16 +566,15 @@ export default function IndexScreen() {
   useFocusEffect(
     useCallback(() => {
       syncSessionFromStorage().then((restored) => {
-        loadProfiles({
+        loadFeed({
           overrideToken: restored?.access_token ?? null,
           category: selectedCategory,
           search: searchQuery,
         });
       });
-    }, [syncSessionFromStorage, loadProfiles, selectedCategory, searchQuery])
+    }, [syncSessionFromStorage, loadFeed, selectedCategory, searchQuery])
   );
 
-  // Requête réseau debounced à chaque changement de recherche ou de catégorie
   useEffect(() => {
     if (!hasMountedRef.current) {
       hasMountedRef.current = true;
@@ -393,7 +582,7 @@ export default function IndexScreen() {
     }
 
     const timer = setTimeout(() => {
-      loadProfiles({
+      loadFeed({
         isSearch: true,
         category: selectedCategory,
         search: searchQuery,
@@ -401,7 +590,36 @@ export default function IndexScreen() {
     }, SEARCH_DEBOUNCE_MS);
 
     return () => clearTimeout(timer);
-  }, [searchQuery, selectedCategory, loadProfiles]);
+  }, [searchQuery, selectedCategory, loadFeed]);
+
+  // Intercalage des annonces dans la liste des profils (1 annonce tous les ANNOUNCEMENT_INTERVAL profils)
+  const feedEntries = useMemo<FeedEntry[]>(() => {
+    const entries: FeedEntry[] = [];
+    let annIdx = 0;
+
+    profiles.forEach((profile, index) => {
+      entries.push({ type: 'profile', key: `p-${profile.id}`, data: profile });
+
+      if (
+        !searchQuery.trim() &&
+        (index + 1) % ANNOUNCEMENT_INTERVAL === 0 &&
+        annIdx < announcements.length
+      ) {
+        const ann = announcements[annIdx++];
+        entries.push({ type: 'announcement', key: `a-${ann.id}`, data: ann });
+      }
+    });
+
+    // S'il reste des annonces non encore intercalées quand la fin des profils est atteinte
+    if (!searchQuery.trim() && !hasMoreProfiles && annIdx < announcements.length) {
+      while (annIdx < announcements.length) {
+        const ann = announcements[annIdx++];
+        entries.push({ type: 'announcement', key: `a-${ann.id}`, data: ann });
+      }
+    }
+
+    return entries;
+  }, [profiles, announcements, searchQuery, hasMoreProfiles]);
 
   const openAuthModal = (
     mode: 'login' | 'register',
@@ -414,11 +632,10 @@ export default function IndexScreen() {
     setAuthModalVisible(true);
   };
 
-  // Appelé par AuthModal après une connexion réussie
   const handleAuthLoginSuccess = async (newSession: AuthSession) => {
     await persistSession(newSession);
     setAuthModalVisible(false);
-    loadProfiles({ isRefresh: true, overrideToken: newSession.access_token });
+    loadFeed({ isRefresh: true, overrideToken: newSession.access_token });
 
     if (pendingChatTarget) {
       const target = pendingChatTarget;
@@ -536,20 +753,7 @@ export default function IndexScreen() {
     }
   };
 
-  const callProfilesApi = async (body: Record<string, any>, token?: string | null) => {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (token) headers.Authorization = `Bearer ${token}`;
-    const res = await fetch(`${API_BASE_URL}/profiles/public`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(body),
-    });
-    const json: any = await res.json().catch(() => ({}));
-    return { ok: res.ok, json };
-  };
-
   // ===== Système "vu" =====
-  // Un profil est vu dès qu'il entre à l'écran, ou quand il est passé sous le header en défilant.
   const itemLayoutsRef = useRef<Record<string, { y: number; h: number }>>({});
   const scrollMetricsRef = useRef<{ y: number; h: number }>({ y: 0, h: 0 });
   const seenIdsRef = useRef<Set<string>>(new Set());
@@ -591,8 +795,6 @@ export default function IndexScreen() {
     for (const p of profiles) {
       const layout = itemLayoutsRef.current[p.id];
       if (!layout) continue;
-      // Vu si au moins 40 % (max 120 px) du profil est entré à l'écran,
-      // y compris tous ceux déjà passés au-dessus
       if (layout.y + Math.min(layout.h * 0.4, 120) <= viewportBottom) {
         markSeen(p.id);
       }
@@ -806,11 +1008,174 @@ export default function IndexScreen() {
     }
   };
 
+  // ===== Actions Annonces =====
+  const patchAnnouncement = (announcementId: string, patch: Partial<AnnouncementItem>) => {
+    setAnnouncements((prev) =>
+      prev.map((a) => (a.id === announcementId ? { ...a, ...patch } : a))
+    );
+    setAnnouncementTarget((prev) =>
+      prev && prev.id === announcementId ? { ...prev, ...patch } : prev
+    );
+  };
+
+  const handleToggleAnnouncementLike = async (ann: AnnouncementItem) => {
+    if (!session?.access_token) {
+      openAuthModal('login', null);
+      return;
+    }
+    if (likingAnnouncementIds[ann.id]) return;
+
+    setLikingAnnouncementIds((prev) => ({ ...prev, [ann.id]: true }));
+    try {
+      const { ok, json } = await callProfilesApi(
+        { action: 'toggle_announcement_like', announcement_id: ann.id },
+        session.access_token
+      );
+      if (!ok) throw new Error(json.error || 'Impossible de modifier le like.');
+
+      patchAnnouncement(ann.id, {
+        liked_by_me: Boolean(json.liked_by_me),
+        likes_count: Number(json.likes_count ?? ann.likes_count),
+      });
+
+      if (announcementTarget?.id === ann.id && announcementTab === 'likes') {
+        fetchAnnouncementInteractions(ann.id);
+      }
+    } catch (err: any) {
+      Alert.alert('Erreur', err.message || 'Impossible de modifier le like.');
+    } finally {
+      setLikingAnnouncementIds((prev) => ({ ...prev, [ann.id]: false }));
+    }
+  };
+
+  const fetchAnnouncementInteractions = async (announcementId: string) => {
+    setLoadingAnnouncementInteractions(true);
+    try {
+      const [likesRes, commentsRes] = await Promise.all([
+        callProfilesApi({ action: 'list_announcement_likes', announcement_id: announcementId }),
+        callProfilesApi({ action: 'list_announcement_comments', announcement_id: announcementId }),
+      ]);
+      if (likesRes.ok) setAnnouncementLikesList(likesRes.json.likes || []);
+      if (commentsRes.ok) setAnnouncementCommentsList(commentsRes.json.comments || []);
+    } catch {
+      // Ignorer
+    } finally {
+      setLoadingAnnouncementInteractions(false);
+    }
+  };
+
+  const openAnnouncementModal = (ann: AnnouncementItem, initialTab: 'comments' | 'likes') => {
+    setAnnouncementTarget(ann);
+    setAnnouncementTab(initialTab);
+    setAnnouncementCommentInput('');
+    setAnnouncementReplyTarget(null);
+    setAnnouncementLikesList([]);
+    setAnnouncementCommentsList([]);
+    fetchAnnouncementInteractions(ann.id);
+  };
+
+  const handleSendAnnouncementComment = async () => {
+    if (!announcementTarget) return;
+    if (!session?.access_token) {
+      setAnnouncementTarget(null);
+      openAuthModal('login', null);
+      return;
+    }
+
+    const trimmed = announcementCommentInput.trim();
+    if (!trimmed) return;
+
+    setSubmittingAnnouncementComment(true);
+    try {
+      if (announcementReplyTarget) {
+        const targetCommentId = announcementReplyTarget.id;
+        const { ok, json } = await callProfilesApi(
+          { action: 'add_announcement_reply', comment_id: targetCommentId, content: trimmed },
+          session.access_token
+        );
+        if (!ok) throw new Error(json.error || 'Impossible d’envoyer la réponse.');
+
+        if (json.reply) {
+          setAnnouncementCommentsList((prev) =>
+            prev.map((c) =>
+              c.id === targetCommentId
+                ? { ...c, replies: [...(c.replies || []), json.reply] }
+                : c
+            )
+          );
+        }
+        setAnnouncementReplyTarget(null);
+      } else {
+        const { ok, json } = await callProfilesApi(
+          {
+            action: 'add_announcement_comment',
+            announcement_id: announcementTarget.id,
+            content: trimmed,
+          },
+          session.access_token
+        );
+        if (!ok) throw new Error(json.error || 'Impossible d’envoyer le commentaire.');
+
+        if (json.comment) {
+          setAnnouncementCommentsList((prev) => [...prev, json.comment]);
+        }
+        patchAnnouncement(announcementTarget.id, {
+          comments_count: (announcementTarget.comments_count || 0) + 1,
+        });
+      }
+      setAnnouncementCommentInput('');
+    } catch (err: any) {
+      Alert.alert('Erreur', err.message || 'Impossible de publier le message.');
+    } finally {
+      setSubmittingAnnouncementComment(false);
+    }
+  };
+
+  const handleDeleteAnnouncementComment = async (commentId: string) => {
+    if (!session?.access_token || !announcementTarget) return;
+    try {
+      const { ok } = await callProfilesApi(
+        { action: 'delete_announcement_comment', comment_id: commentId },
+        session.access_token
+      );
+      if (ok) {
+        setAnnouncementCommentsList((prev) => prev.filter((c) => c.id !== commentId));
+        patchAnnouncement(announcementTarget.id, {
+          comments_count: Math.max(0, (announcementTarget.comments_count || 0) - 1),
+        });
+        if (announcementReplyTarget?.id === commentId) setAnnouncementReplyTarget(null);
+      }
+    } catch {
+      // Ignorer
+    }
+  };
+
+  const handleDeleteAnnouncementReply = async (commentId: string, replyId: string) => {
+    if (!session?.access_token) return;
+    try {
+      const { ok } = await callProfilesApi(
+        { action: 'delete_announcement_reply', reply_id: replyId },
+        session.access_token
+      );
+      if (ok) {
+        setAnnouncementCommentsList((prev) =>
+          prev.map((c) =>
+            c.id === commentId
+              ? { ...c, replies: (c.replies || []).filter((r) => r.id !== replyId) }
+              : c
+          )
+        );
+      }
+    } catch {
+      // Ignorer
+    }
+  };
+
   const isRecentProfile = (isoDate: string) => {
     return Date.now() - new Date(isoDate).getTime() <= 48 * 3600 * 1000;
   };
 
-  const renderProfileCard = ({ item }: { item: PublicProfile }) => {
+  const renderProfileCard = (item: PublicProfile) => {
     const cat = item.objective_category ? CATEGORY_CONFIG[item.objective_category] : null;
     const initials = item.full_name
       .split(' ')
@@ -820,7 +1185,6 @@ export default function IndexScreen() {
       .toUpperCase();
     const showAvatarImage = Boolean(item.avatar_url && !failedAvatars[item.id]);
     const isNew = isRecentProfile(item.created_at);
-
     const accent = cat?.color ?? '#3B82F6';
 
     return (
@@ -960,6 +1324,133 @@ export default function IndexScreen() {
     );
   };
 
+  const renderAnnouncementCard = (ann: AnnouncementItem) => {
+    const hasImages = Array.isArray(ann.image_urls) && ann.image_urls.length > 0;
+    const hasVideos = Array.isArray(ann.video_urls) && ann.video_urls.length > 0;
+
+    return (
+      <View style={styles.announcementCard}>
+        <View style={styles.announcementHeader}>
+          <View style={styles.announcementBadge}>
+            <Ionicons name="megaphone" size={13} color="#F59E0B" />
+            <Text style={styles.announcementBadgeText}>Annonce</Text>
+          </View>
+          {ann.profile_full_name ? (
+            <TouchableOpacity
+              style={{ flexDirection: 'row', alignItems: 'center', flex: 1, marginLeft: 10 }}
+              onPress={() => {
+                if (ann.profile_slug) router.push(`/${ann.profile_slug}` as any);
+              }}
+            >
+              <Text style={styles.announcementAuthorName} numberOfLines={1}>
+                {ann.profile_full_name}
+              </Text>
+              {ann.profile_is_verified && (
+                <Ionicons
+                  name="checkmark-circle"
+                  size={14}
+                  color="#3B82F6"
+                  style={{ marginLeft: 4 }}
+                />
+              )}
+            </TouchableOpacity>
+          ) : null}
+        </View>
+
+        <Text style={styles.announcementTitle}>{ann.title}</Text>
+        <Text style={styles.announcementBody}>{ann.content}</Text>
+
+        {hasImages && (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={{ marginTop: 12 }}
+            contentContainerStyle={{ gap: 8 }}
+          >
+            {ann.image_urls.map((url, idx) => (
+              <Image
+                key={`ann-img-${ann.id}-${idx}`}
+                source={{ uri: url }}
+                style={styles.announcementImage}
+                resizeMode="cover"
+              />
+            ))}
+          </ScrollView>
+        )}
+
+        {hasVideos && (
+          <View style={{ marginTop: 10, gap: 6 }}>
+            {ann.video_urls.map((url, idx) => (
+              <TouchableOpacity
+                key={`ann-vid-${ann.id}-${idx}`}
+                style={styles.announcementVideoBtn}
+                onPress={() => Linking.openURL(url).catch(() => {})}
+              >
+                <Ionicons name="play-circle" size={20} color="#F59E0B" />
+                <Text style={styles.announcementVideoText}>
+                  Voir la vidéo {ann.video_urls.length > 1 ? idx + 1 : ''}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
+
+        {ann.link_url ? (
+          <TouchableOpacity
+            style={styles.announcementLinkBtn}
+            onPress={() => {
+              const href = ann.link_url!.startsWith('http')
+                ? ann.link_url!
+                : `https://${ann.link_url!}`;
+              Linking.openURL(href).catch(() => {});
+            }}
+          >
+            <Ionicons name="link-outline" size={16} color="#93C5FD" />
+            <Text style={styles.announcementLinkText} numberOfLines={1}>
+              {ann.link_title || ann.link_url}
+            </Text>
+            <Ionicons name="open-outline" size={14} color="#93C5FD" />
+          </TouchableOpacity>
+        ) : null}
+
+        <View style={styles.itemFooter}>
+          <View style={styles.itemStats}>
+            <TouchableOpacity
+              style={styles.statBtn}
+              accessibilityLabel="Liker l'annonce"
+              onPress={() => handleToggleAnnouncementLike(ann)}
+              disabled={Boolean(likingAnnouncementIds[ann.id])}
+            >
+              <Ionicons
+                name={ann.liked_by_me ? 'heart' : 'heart-outline'}
+                size={20}
+                color={ann.liked_by_me ? '#EF4444' : '#94A3B8'}
+              />
+              <Text style={styles.statText}>{ann.likes_count || 0}</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.statBtn}
+              accessibilityLabel="Voir les likes"
+              onPress={() => openAnnouncementModal(ann, 'likes')}
+            >
+              <Text style={styles.statSubText}>Likes</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.statBtn}
+              accessibilityLabel="Commentaires de l'annonce"
+              onPress={() => openAnnouncementModal(ann, 'comments')}
+            >
+              <Ionicons name="chatbubble-outline" size={19} color="#94A3B8" />
+              <Text style={styles.statText}>{ann.comments_count || 0}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    );
+  };
+
   const expandedCat = expandedProfile?.objective_category
     ? CATEGORY_CONFIG[expandedProfile.objective_category]
     : null;
@@ -1063,7 +1554,7 @@ export default function IndexScreen() {
             autoCorrect={false}
             returnKeyType="search"
             onSubmitEditing={() =>
-              loadProfiles({
+              loadFeed({
                 isSearch: true,
                 category: selectedCategory,
                 search: searchQuery,
@@ -1137,7 +1628,7 @@ export default function IndexScreen() {
           <TouchableOpacity
             style={styles.retryButton}
             onPress={() =>
-              loadProfiles({
+              loadFeed({
                 category: selectedCategory,
                 search: searchQuery,
               })
@@ -1156,14 +1647,22 @@ export default function IndexScreen() {
             checkVisibleProfiles();
           }}
           onScroll={(e) => {
-            scrollMetricsRef.current.y = e.nativeEvent.contentOffset.y;
+            const { contentOffset, layoutMeasurement, contentSize } = e.nativeEvent;
+            scrollMetricsRef.current.y = contentOffset.y;
+            scrollMetricsRef.current.h = layoutMeasurement.height;
             checkVisibleProfiles();
+
+            const distanceFromBottom =
+              contentSize.height - (contentOffset.y + layoutMeasurement.height);
+            if (distanceFromBottom < 350) {
+              loadMoreFeed();
+            }
           }}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
               onRefresh={() =>
-                loadProfiles({
+                loadFeed({
                   isRefresh: true,
                   category: selectedCategory,
                   search: searchQuery,
@@ -1191,7 +1690,7 @@ export default function IndexScreen() {
                 <TouchableOpacity
                   style={styles.retryButton}
                   onPress={() =>
-                    loadProfiles({ isRefresh: true, category: selectedCategory, search: searchQuery })
+                    loadFeed({ isRefresh: true, category: selectedCategory, search: searchQuery })
                   }
                 >
                   <Text style={styles.retryButtonText}>Actualiser</Text>
@@ -1205,19 +1704,32 @@ export default function IndexScreen() {
             )
           ) : (
             <>
-              {profiles.map((item) => (
-                <React.Fragment key={item.id}>{renderProfileCard({ item })}</React.Fragment>
+              {feedEntries.map((entry) => (
+                <React.Fragment key={entry.key}>
+                  {entry.type === 'profile'
+                    ? renderProfileCard(entry.data)
+                    : renderAnnouncementCard(entry.data)}
+                </React.Fragment>
               ))}
 
-              {session && !searchQuery.trim() && profiles.length < 100 && (
-                <View style={styles.endOfListBox}>
-                  <Ionicons name="checkmark-done-circle-outline" size={30} color="#10B981" />
-                  <Text style={styles.allSeenTitle}>Vous avez parcouru tous les profils</Text>
-                  <Text style={styles.stateText}>
-                    Il n’y en a plus à découvrir pour le moment. Revenez bientôt !
-                  </Text>
+              {loadingMore && (
+                <View style={{ paddingVertical: 20, alignItems: 'center' }}>
+                  <ActivityIndicator size="small" color="#3B82F6" />
                 </View>
               )}
+
+              {!loadingMore &&
+                !hasMoreProfiles &&
+                (searchQuery.trim() || !hasMoreAnnouncements) &&
+                session && (
+                  <View style={styles.endOfListBox}>
+                    <Ionicons name="checkmark-done-circle-outline" size={30} color="#10B981" />
+                    <Text style={styles.allSeenTitle}>Vous avez parcouru tout le fil</Text>
+                    <Text style={styles.stateText}>
+                      Il n’y a plus de profils ni d’annonces pour le moment. Revenez bientôt !
+                    </Text>
+                  </View>
+                )}
             </>
           )}
         </ScrollView>
@@ -1350,7 +1862,7 @@ export default function IndexScreen() {
         </View>
       </Modal>
 
-      {/* MODALE ÉTOILES & COMMENTAIRES */}
+      {/* MODALE ÉTOILES & COMMENTAIRES DU PROFIL */}
       <Modal
         visible={Boolean(interactionsTarget)}
         animationType="slide"
@@ -1441,34 +1953,30 @@ export default function IndexScreen() {
                 {starsList.length === 0 ? (
                   <Text style={styles.emptyInteractionText}>Aucune note pour le moment.</Text>
                 ) : (
-                  starsList.map((row) => (
-                    <View key={row.id} style={styles.interactionRow}>
-                      <View style={styles.smallAvatar}>
-                        {row.user?.avatar_url ? (
-                          <Image
-                            source={{ uri: row.user.avatar_url }}
-                            style={styles.smallAvatarImg}
-                          />
-                        ) : (
+                  starsList.map((row) => {
+                    const displayName = row.user?.full_name || row.full_name || 'Utilisateur';
+                    return (
+                      <View key={row.id} style={styles.interactionRow}>
+                        <View style={styles.smallAvatar}>
                           <Text style={styles.smallAvatarText}>
-                            {(row.user?.full_name || 'U').slice(0, 1).toUpperCase()}
+                            {displayName.slice(0, 1).toUpperCase()}
                           </Text>
+                        </View>
+                        <Text style={[styles.interactionAuthor, { flex: 1 }]} numberOfLines={1}>
+                          {displayName}
+                        </Text>
+                        {row.user?.is_verified && (
+                          <Ionicons
+                            name="checkmark-circle"
+                            size={16}
+                            color="#3B82F6"
+                            style={{ marginRight: 8 }}
+                          />
                         )}
+                        <StarRow value={row.stars} size={14} />
                       </View>
-                      <Text style={[styles.interactionAuthor, { flex: 1 }]} numberOfLines={1}>
-                        {row.user?.full_name || 'Utilisateur'}
-                      </Text>
-                      {row.user?.is_verified && (
-                        <Ionicons
-                          name="checkmark-circle"
-                          size={16}
-                          color="#3B82F6"
-                          style={{ marginRight: 8 }}
-                        />
-                      )}
-                      <StarRow value={row.stars} size={14} />
-                    </View>
-                  ))
+                    );
+                  })
                 )}
               </ScrollView>
             ) : (
@@ -1481,27 +1989,20 @@ export default function IndexScreen() {
                   ) : (
                     commentsList.map((c) => {
                       const isVerifiedAuthor = Boolean(c.user?.is_verified);
-                      const isOwnComment = session?.user?.id === c.user?.id;
+                      const authorId = c.user?.id || c.author_id;
+                      const displayName = c.user?.full_name || c.full_name || 'Utilisateur';
+                      const isOwnComment = Boolean(session?.user?.id && session.user.id === authorId);
                       return (
                         <View key={c.id} style={styles.commentItem}>
                           <View style={styles.commentHeader}>
                             <View style={styles.smallAvatar}>
-                              {c.user?.avatar_url ? (
-                                <Image
-                                  source={{ uri: c.user.avatar_url }}
-                                  style={styles.smallAvatarImg}
-                                />
-                              ) : (
-                                <Text style={styles.smallAvatarText}>
-                                  {(c.user?.full_name || 'U').slice(0, 1).toUpperCase()}
-                                </Text>
-                              )}
+                              <Text style={styles.smallAvatarText}>
+                                {displayName.slice(0, 1).toUpperCase()}
+                              </Text>
                             </View>
 
                             <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}>
-                              <Text style={styles.interactionAuthor}>
-                                {c.user?.full_name || 'Utilisateur'}
-                              </Text>
+                              <Text style={styles.interactionAuthor}>{displayName}</Text>
                               {isVerifiedAuthor && (
                                 <Ionicons
                                   name="checkmark-circle"
@@ -1536,7 +2037,11 @@ export default function IndexScreen() {
 
                           {(c.replies || []).map((r) => {
                             const replyVerified = Boolean(r.user?.is_verified);
-                            const isOwnReply = session?.user?.id === r.user?.id;
+                            const replyAuthorId = r.user?.id || r.author_id;
+                            const replyName = r.user?.full_name || r.full_name || 'Utilisateur';
+                            const isOwnReply = Boolean(
+                              session?.user?.id && session.user.id === replyAuthorId
+                            );
                             return (
                               <View key={r.id} style={styles.replyItem}>
                                 <View
@@ -1548,9 +2053,7 @@ export default function IndexScreen() {
                                   }}
                                 >
                                   <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
-                                    <Text style={styles.replyAuthor}>
-                                      {r.user?.full_name || 'Utilisateur'}
-                                    </Text>
+                                    <Text style={styles.replyAuthor}>{replyName}</Text>
                                     {replyVerified && (
                                       <Ionicons
                                         name="checkmark-circle"
@@ -1585,7 +2088,7 @@ export default function IndexScreen() {
                     {replyTarget && (
                       <View style={styles.replyChip}>
                         <Text style={styles.replyChipText} numberOfLines={1}>
-                          Réponse à {replyTarget.user?.full_name || 'Utilisateur'}
+                          Réponse à {replyTarget.user?.full_name || replyTarget.full_name || 'Utilisateur'}
                         </Text>
                         <TouchableOpacity onPress={() => setReplyTarget(null)}>
                           <Ionicons name="close-circle" size={18} color="#94A3B8" />
@@ -1635,7 +2138,261 @@ export default function IndexScreen() {
         </KeyboardAvoidingView>
       </Modal>
 
-      {/* MODALE AUTH (inscription, connexion, mot de passe oublié) */}
+      {/* MODALE LIKES & COMMENTAIRES D'ANNONCE */}
+      <Modal
+        visible={Boolean(announcementTarget)}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setAnnouncementTarget(null)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.modalOverlay}
+        >
+          <View style={[styles.modalCard, { maxHeight: '85%' }]}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle} numberOfLines={1}>
+                {announcementTarget?.title || 'Annonce'}
+              </Text>
+              <TouchableOpacity onPress={() => setAnnouncementTarget(null)}>
+                <Ionicons name="close" size={24} color="#94A3B8" />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.tabRow}>
+              <TouchableOpacity
+                style={[styles.tabBtn, announcementTab === 'comments' && styles.tabBtnActive]}
+                onPress={() => setAnnouncementTab('comments')}
+              >
+                <Text
+                  style={[
+                    styles.tabBtnText,
+                    announcementTab === 'comments' && styles.tabBtnTextActive,
+                  ]}
+                >
+                  Commentaires ({announcementTarget?.comments_count || 0})
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.tabBtn, announcementTab === 'likes' && styles.tabBtnActive]}
+                onPress={() => setAnnouncementTab('likes')}
+              >
+                <Text
+                  style={[
+                    styles.tabBtnText,
+                    announcementTab === 'likes' && styles.tabBtnTextActive,
+                  ]}
+                >
+                  Likes ({announcementTarget?.likes_count || 0})
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {loadingAnnouncementInteractions ? (
+              <View style={{ paddingVertical: 36, alignItems: 'center' }}>
+                <ActivityIndicator color="#3B82F6" />
+              </View>
+            ) : announcementTab === 'likes' ? (
+              <ScrollView style={{ maxHeight: 380 }}>
+                {announcementLikesList.length === 0 ? (
+                  <Text style={styles.emptyInteractionText}>Aucun like pour le moment.</Text>
+                ) : (
+                  announcementLikesList.map((row) => {
+                    const displayName = row.user?.full_name || row.full_name || 'Utilisateur';
+                    return (
+                      <View key={row.id} style={styles.interactionRow}>
+                        <View style={styles.smallAvatar}>
+                          <Text style={styles.smallAvatarText}>
+                            {displayName.slice(0, 1).toUpperCase()}
+                          </Text>
+                        </View>
+                        <Text style={[styles.interactionAuthor, { flex: 1 }]} numberOfLines={1}>
+                          {displayName}
+                        </Text>
+                        {row.user?.is_verified && (
+                          <Ionicons
+                            name="checkmark-circle"
+                            size={16}
+                            color="#3B82F6"
+                            style={{ marginRight: 8 }}
+                          />
+                        )}
+                        <Ionicons name="heart" size={16} color="#EF4444" />
+                      </View>
+                    );
+                  })
+                )}
+              </ScrollView>
+            ) : (
+              <>
+                <ScrollView style={{ maxHeight: 320 }}>
+                  {announcementCommentsList.length === 0 ? (
+                    <Text style={styles.emptyInteractionText}>
+                      Aucun commentaire sur cette annonce.
+                    </Text>
+                  ) : (
+                    announcementCommentsList.map((c) => {
+                      const isVerifiedAuthor = Boolean(c.user?.is_verified);
+                      const authorId = c.user?.id || c.author_id;
+                      const displayName = c.user?.full_name || c.full_name || 'Utilisateur';
+                      const isOwnComment = Boolean(session?.user?.id && session.user.id === authorId);
+                      return (
+                        <View key={c.id} style={styles.commentItem}>
+                          <View style={styles.commentHeader}>
+                            <View style={styles.smallAvatar}>
+                              <Text style={styles.smallAvatarText}>
+                                {displayName.slice(0, 1).toUpperCase()}
+                              </Text>
+                            </View>
+
+                            <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}>
+                              <Text style={styles.interactionAuthor}>{displayName}</Text>
+                              {isVerifiedAuthor && (
+                                <Ionicons
+                                  name="checkmark-circle"
+                                  size={15}
+                                  color="#3B82F6"
+                                  style={{ marginLeft: 5 }}
+                                />
+                              )}
+                            </View>
+
+                            {isOwnComment && (
+                              <TouchableOpacity
+                                onPress={() => handleDeleteAnnouncementComment(c.id)}
+                              >
+                                <Ionicons name="trash-outline" size={16} color="#EF4444" />
+                              </TouchableOpacity>
+                            )}
+                          </View>
+
+                          <RenderVerifiedLinksText
+                            text={c.content}
+                            isAuthorVerified={isVerifiedAuthor}
+                            textStyle={styles.commentBody}
+                          />
+
+                          {session && (
+                            <TouchableOpacity
+                              style={styles.replyBtn}
+                              onPress={() => setAnnouncementReplyTarget(c)}
+                            >
+                              <Text style={styles.replyBtnText}>Répondre</Text>
+                            </TouchableOpacity>
+                          )}
+
+                          {(c.replies || []).map((r) => {
+                            const replyVerified = Boolean(r.user?.is_verified);
+                            const replyAuthorId = r.user?.id || r.author_id;
+                            const replyName = r.user?.full_name || r.full_name || 'Utilisateur';
+                            const isOwnReply = Boolean(
+                              session?.user?.id && session.user.id === replyAuthorId
+                            );
+                            return (
+                              <View key={r.id} style={styles.replyItem}>
+                                <View
+                                  style={{
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    marginBottom: 4,
+                                  }}
+                                >
+                                  <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                                    <Text style={styles.replyAuthor}>{replyName}</Text>
+                                    {replyVerified && (
+                                      <Ionicons
+                                        name="checkmark-circle"
+                                        size={14}
+                                        color="#3B82F6"
+                                        style={{ marginLeft: 4 }}
+                                      />
+                                    )}
+                                  </View>
+                                  {isOwnReply && (
+                                    <TouchableOpacity
+                                      onPress={() => handleDeleteAnnouncementReply(c.id, r.id)}
+                                    >
+                                      <Ionicons name="trash-outline" size={15} color="#EF4444" />
+                                    </TouchableOpacity>
+                                  )}
+                                </View>
+                                <RenderVerifiedLinksText
+                                  text={r.content}
+                                  isAuthorVerified={replyVerified}
+                                  textStyle={styles.commentBody}
+                                />
+                              </View>
+                            );
+                          })}
+                        </View>
+                      );
+                    })
+                  )}
+                </ScrollView>
+
+                {session ? (
+                  <View>
+                    {announcementReplyTarget && (
+                      <View style={styles.replyChip}>
+                        <Text style={styles.replyChipText} numberOfLines={1}>
+                          Réponse à{' '}
+                          {announcementReplyTarget.user?.full_name ||
+                            announcementReplyTarget.full_name ||
+                            'Utilisateur'}
+                        </Text>
+                        <TouchableOpacity onPress={() => setAnnouncementReplyTarget(null)}>
+                          <Ionicons name="close-circle" size={18} color="#94A3B8" />
+                        </TouchableOpacity>
+                      </View>
+                    )}
+                    <View style={styles.commentComposer}>
+                      <TextInput
+                        style={styles.commentInput}
+                        placeholder={
+                          announcementReplyTarget
+                            ? 'Écrire une réponse...'
+                            : 'Écrire un commentaire...'
+                        }
+                        placeholderTextColor="#64748B"
+                        value={announcementCommentInput}
+                        onChangeText={setAnnouncementCommentInput}
+                        multiline
+                      />
+                      <TouchableOpacity
+                        style={styles.sendCommentBtn}
+                        onPress={handleSendAnnouncementComment}
+                        disabled={submittingAnnouncementComment}
+                      >
+                        {submittingAnnouncementComment ? (
+                          <ActivityIndicator size="small" color="#FFFFFF" />
+                        ) : (
+                          <Ionicons name="send" size={18} color="#FFFFFF" />
+                        )}
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ) : (
+                  <TouchableOpacity
+                    style={styles.loginToCommentBtn}
+                    onPress={() => {
+                      setAnnouncementTarget(null);
+                      openAuthModal('login', null);
+                    }}
+                  >
+                    <Text style={styles.loginToCommentText}>
+                      Connectez-vous pour liker ou commenter
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </>
+            )}
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* MODALE AUTH */}
       <AuthModal
         visible={authModalVisible}
         initialMode={authInitialMode}
@@ -1645,7 +2402,7 @@ export default function IndexScreen() {
         onLoginSuccess={handleAuthLoginSuccess}
       />
 
-      {/* MODALE CONFIRMATION SIGNALEMENT (Web & Mobile) */}
+      {/* MODALE CONFIRMATION SIGNALEMENT */}
       <Modal
         visible={Boolean(reportTarget)}
         animationType="fade"
@@ -1959,6 +2716,96 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(148, 163, 184, 0.16)',
+  },
+  announcementCard: {
+    width: '100%',
+    paddingVertical: 20,
+    paddingHorizontal: 18,
+    backgroundColor: 'rgba(245, 158, 11, 0.06)',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(245, 158, 11, 0.25)',
+    borderLeftWidth: 3,
+    borderLeftColor: '#F59E0B',
+  },
+  announcementHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  announcementBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    backgroundColor: 'rgba(245, 158, 11, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.4)',
+  },
+  announcementBadgeText: {
+    color: '#FBBF24',
+    fontSize: 11,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+  },
+  announcementAuthorName: {
+    color: '#CBD5E1',
+    fontSize: 13,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
+  announcementTitle: {
+    color: '#FFFFFF',
+    fontSize: 18,
+    fontWeight: '800',
+    marginBottom: 6,
+  },
+  announcementBody: {
+    color: '#E2E8F0',
+    fontSize: 14,
+    lineHeight: 21,
+  },
+  announcementImage: {
+    width: 240,
+    height: 160,
+    borderRadius: 12,
+    backgroundColor: '#0D1B4B',
+  },
+  announcementVideoBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    backgroundColor: 'rgba(245, 158, 11, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.35)',
+  },
+  announcementVideoText: {
+    color: '#FCD34D',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  announcementLinkBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 12,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    backgroundColor: 'rgba(59, 130, 246, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(59, 130, 246, 0.35)',
+  },
+  announcementLinkText: {
+    color: '#93C5FD',
+    fontSize: 13,
+    fontWeight: '700',
+    flex: 1,
   },
   itemHeader: {
     flexDirection: 'row',
@@ -2456,11 +3303,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginRight: 10,
     overflow: 'hidden',
-  },
-  smallAvatarImg: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
   },
   smallAvatarText: {
     color: '#FFFFFF',
