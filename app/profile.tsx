@@ -25,6 +25,7 @@ import i18next from '../i18n';
 import { SUPPORTED_LANGUAGES, AppLanguage, saveStoredLanguage } from '../services/storage';
 
 const SESSION_STORAGE_KEY = '@new_relation_user_session';
+const MAX_PENDING_ANNOUNCEMENTS = 5;
 
 type ObjectiveCategory = 'business' | 'love' | 'friendship';
 type AccountType = 'public' | 'private';
@@ -75,6 +76,33 @@ interface CommentItem {
   created_at: string;
   user: ActivityUser | null;
   replies: ReplyItem[];
+}
+
+interface PendingAnnouncement {
+  id: string;
+  profile_id: string;
+  title: string;
+  content: string;
+  image_urls?: string[];
+  video_urls?: string[];
+  link_url?: string | null;
+  link_title?: string | null;
+  created_at: string;
+}
+
+interface PublishedAnnouncement {
+  id: string;
+  profile_id: string;
+  title: string;
+  content: string;
+  image_urls?: string[];
+  video_urls?: string[];
+  link_url?: string | null;
+  link_title?: string | null;
+  likes_count: number;
+  comments_count: number;
+  liked_by_me?: boolean;
+  created_at: string;
 }
 
 interface AuthSession {
@@ -211,6 +239,7 @@ export default function ProfileScreen() {
     null
   );
 
+  // Étoiles, commentaires et réponses reçus
   const [starsList, setStarsList] = useState<StarItem[]>([]);
   const [comments, setComments] = useState<CommentItem[]>([]);
   const [loadingActivity, setLoadingActivity] = useState<boolean>(false);
@@ -219,7 +248,32 @@ export default function ProfileScreen() {
   const [replyInput, setReplyInput] = useState<string>('');
   const [submittingReply, setSubmittingReply] = useState<boolean>(false);
 
+  // Annonces (provisoires & publiées)
+  const [pendingAnnouncements, setPendingAnnouncements] = useState<PendingAnnouncement[]>([]);
+  const [publishedAnnouncements, setPublishedAnnouncements] = useState<PublishedAnnouncement[]>([]);
+  const [loadingAnnouncements, setLoadingAnnouncements] = useState<boolean>(false);
+  const [announcementError, setAnnouncementError] = useState<string | null>(null);
+  const [announcementSuccess, setAnnouncementSuccess] = useState<string | null>(null);
+  const [newTitle, setNewTitle] = useState<string>('');
+  const [newContent, setNewContent] = useState<string>('');
+  const [newLinkUrl, setNewLinkUrl] = useState<string>('');
+  const [newLinkTitle, setNewLinkTitle] = useState<string>('');
+  const [creatingAnnouncement, setCreatingAnnouncement] = useState<boolean>(false);
+  const [deletingPendingId, setDeletingPendingId] = useState<string | null>(null);
+
   const goHome = () => router.replace('/');
+
+  const callProfileBackend = async (body: Record<string, any>, token?: string | null) => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch(`${API_BASE_URL}/profile`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+    });
+    const json: any = await res.json().catch(() => ({}));
+    return { ok: res.ok, json };
+  };
 
   useEffect(() => {
     const init = async () => {
@@ -242,18 +296,8 @@ export default function ProfileScreen() {
           hydrateForm(parsed.profile);
         }
 
-        // Synchronisation fraîche depuis le backend
-        const res = await fetch(`${API_BASE_URL}/profile`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${parsed.access_token}`,
-          },
-          body: JSON.stringify({ action: 'get_me' }),
-        });
-
-        const json = await res.json();
-        if (res.ok && json.profile) {
+        const { ok, json } = await callProfileBackend({ action: 'get_me' }, parsed.access_token);
+        if (ok && json.profile) {
           hydrateForm(json.profile);
           const updatedSession: AuthSession = { ...parsed, profile: json.profile };
           setSession(updatedSession);
@@ -285,7 +329,6 @@ export default function ProfileScreen() {
     setObjectiveDescription(p.objective_description || '');
   };
 
-  // Upload photo de profil en 3 étapes (Signed URL Supabase Storage)
   const pickAndUploadAvatar = async () => {
     if (!session?.access_token) return;
     setStatusMessage(null);
@@ -313,25 +356,14 @@ export default function ProfileScreen() {
     setUploadingAvatar(true);
 
     try {
-      // Étape 1 : Demander la Signed Upload URL au backend
-      const signRes = await fetch(`${API_BASE_URL}/profile`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${session.access_token}`,
-        },
-        body: JSON.stringify({
-          action: 'get-upload-url',
-          context: 'avatar',
-        }),
-      });
-
-      const signJson = await signRes.json();
-      if (!signRes.ok || !signJson.signed_url || !signJson.path) {
+      const { ok: signOk, json: signJson } = await callProfileBackend(
+        { action: 'get-upload-url', context: 'avatar' },
+        session.access_token
+      );
+      if (!signOk || !signJson.signed_url || !signJson.path) {
         throw new Error(signJson.error || 'Impossible d’obtenir l’autorisation d’upload.');
       }
 
-      // Étape 2 : Lire l'image locale et envoyer en PUT direct vers Supabase Storage
       const localFileResponse = await fetch(asset.uri);
       const fileBlob = await localFileResponse.blob();
       const contentType = asset.mimeType || fileBlob.type || 'image/jpeg';
@@ -348,22 +380,11 @@ export default function ProfileScreen() {
         throw new Error('Échec de l’envoi de l’image vers le stockage.');
       }
 
-      // Étape 3 : Confirmer l'upload auprès du backend
-      const confirmRes = await fetch(`${API_BASE_URL}/profile`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${session.access_token}`,
-        },
-        body: JSON.stringify({
-          action: 'confirm-upload',
-          context: 'avatar',
-          path: signJson.path,
-        }),
-      });
-
-      const confirmJson = await confirmRes.json();
-      if (!confirmRes.ok || !confirmJson.public_url) {
+      const { ok: confirmOk, json: confirmJson } = await callProfileBackend(
+        { action: 'confirm-upload', context: 'avatar', path: signJson.path },
+        session.access_token
+      );
+      if (!confirmOk || !confirmJson.public_url) {
         throw new Error(confirmJson.error || 'Erreur lors de l’enregistrement de la photo.');
       }
 
@@ -393,23 +414,18 @@ export default function ProfileScreen() {
     setSaving(true);
 
     try {
-      const res = await fetch(`${API_BASE_URL}/profile`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${session.access_token}`,
-        },
-        body: JSON.stringify({
+      const { ok, json } = await callProfileBackend(
+        {
           action: 'update_profile',
           full_name: fullName.trim(),
           account_type: accountType,
           objective_category: accountType === 'public' ? objectiveCategory : undefined,
           objective_description: accountType === 'public' ? objectiveDescription.trim() : undefined,
-        }),
-      });
+        },
+        session.access_token
+      );
 
-      const json = await res.json();
-      if (!res.ok || !json.profile) {
+      if (!ok || !json.profile) {
         throw new Error(json.error || 'Impossible de mettre à jour le profil.');
       }
 
@@ -429,7 +445,6 @@ export default function ProfileScreen() {
     }
   };
 
-  // Choix de la langue : interface + appareil + base de données (update_profile)
   const handleChangeLanguage = async (lang: AppLanguage) => {
     if (lang === language || savingLanguage) return;
     setStatusMessage(null);
@@ -442,13 +457,8 @@ export default function ProfileScreen() {
     setSavingLanguage(true);
     try {
       const isPublic = profileData.account_type === 'public';
-      const res = await fetch(`${API_BASE_URL}/profile`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${session.access_token}`,
-        },
-        body: JSON.stringify({
+      const { ok, json } = await callProfileBackend(
+        {
           action: 'update_profile',
           full_name: profileData.full_name,
           account_type: profileData.account_type,
@@ -457,11 +467,11 @@ export default function ProfileScreen() {
             ? profileData.objective_description ?? undefined
             : undefined,
           language: lang,
-        }),
-      });
+        },
+        session.access_token
+      );
 
-      const json = await res.json();
-      if (!res.ok || !json.profile) {
+      if (!ok || !json.profile) {
         throw new Error(json.error || 'Impossible d’enregistrer la langue.');
       }
 
@@ -527,7 +537,6 @@ export default function ProfileScreen() {
     }
   };
 
-  // ===== Étoiles, commentaires et réponses reçus =====
   const callProfilesApi = async (body: Record<string, any>, token?: string | null) => {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (token) headers.Authorization = `Bearer ${token}`;
@@ -540,12 +549,12 @@ export default function ProfileScreen() {
     return { ok: res.ok, json };
   };
 
-  const loadActivity = async (profileId: string) => {
+  const loadActivity = async (token: string) => {
     setLoadingActivity(true);
     try {
       const [starsRes, commentsRes] = await Promise.all([
-        callProfilesApi({ action: 'get_stars', profile_id: profileId }),
-        callProfilesApi({ action: 'list_comments', profile_id: profileId }),
+        callProfileBackend({ action: 'get_my_stars' }, token),
+        callProfileBackend({ action: 'get_my_comments' }, token),
       ]);
 
       if (starsRes.ok) {
@@ -576,11 +585,105 @@ export default function ProfileScreen() {
     }
   };
 
-  useEffect(() => {
-    if (profileData?.id && profileData.account_type === 'public') {
-      loadActivity(profileData.id);
+  const loadAnnouncements = async (token: string) => {
+    setLoadingAnnouncements(true);
+    try {
+      const [pendingRes, publishedRes] = await Promise.all([
+        callProfileBackend({ action: 'list_my_pending_announcements' }, token),
+        callProfileBackend({ action: 'list_my_announcements' }, token),
+      ]);
+
+      if (pendingRes.ok) {
+        setPendingAnnouncements(pendingRes.json.pending_announcements || []);
+      }
+      if (publishedRes.ok) {
+        setPublishedAnnouncements(publishedRes.json.announcements || []);
+      }
+    } catch {
+      // Ignorer
+    } finally {
+      setLoadingAnnouncements(false);
     }
-  }, [profileData?.id, profileData?.account_type]);
+  };
+
+  useEffect(() => {
+    if (session?.access_token && profileData?.id) {
+      loadAnnouncements(session.access_token);
+      if (profileData.account_type === 'public') {
+        loadActivity(session.access_token);
+      }
+    }
+  }, [session?.access_token, profileData?.id, profileData?.account_type]);
+
+  const handleCreatePendingAnnouncement = async () => {
+    if (!session?.access_token) return;
+    setAnnouncementError(null);
+    setAnnouncementSuccess(null);
+
+    if (pendingAnnouncements.length >= MAX_PENDING_ANNOUNCEMENTS) {
+      setAnnouncementError(`Limite atteinte (${MAX_PENDING_ANNOUNCEMENTS} annonces en attente maximum).`);
+      return;
+    }
+
+    const title = newTitle.trim();
+    const content = newContent.trim();
+    if (title.length < 3) {
+      setAnnouncementError('Le titre doit contenir au moins 3 caractères.');
+      return;
+    }
+    if (content.length < 5) {
+      setAnnouncementError('Le contenu doit contenir au moins 5 caractères.');
+      return;
+    }
+
+    setCreatingAnnouncement(true);
+    try {
+      const { ok, json } = await callProfileBackend(
+        {
+          action: 'create_pending_announcement',
+          title,
+          content,
+          link_url: newLinkUrl.trim() || undefined,
+          link_title: newLinkTitle.trim() || undefined,
+        },
+        session.access_token
+      );
+      if (!ok || !json.pending_announcement) {
+        throw new Error(json.error || 'Impossible de créer l’annonce provisoire.');
+      }
+
+      setPendingAnnouncements((prev) => [json.pending_announcement, ...prev]);
+      setNewTitle('');
+      setNewContent('');
+      setNewLinkUrl('');
+      setNewLinkTitle('');
+      setAnnouncementSuccess('Annonce envoyée pour validation.');
+    } catch (err: any) {
+      setAnnouncementError(err.message || 'Erreur lors de la création de l’annonce.');
+    } finally {
+      setCreatingAnnouncement(false);
+    }
+  };
+
+  const handleDeletePendingAnnouncement = async (pendingId: string) => {
+    if (!session?.access_token) return;
+    setAnnouncementError(null);
+    setDeletingPendingId(pendingId);
+    try {
+      const { ok, json } = await callProfileBackend(
+        { action: 'delete_my_pending_announcement', pending_id: pendingId },
+        session.access_token
+      );
+      if (!ok) {
+        throw new Error(json.error || 'Impossible de supprimer cette annonce.');
+      }
+      setPendingAnnouncements((prev) => prev.filter((item) => item.id !== pendingId));
+    } catch (err: any) {
+      setAnnouncementError(err.message || 'Erreur lors de la suppression.');
+    } finally {
+      setDeletingPendingId(null);
+    }
+  };
 
   const handleSendReply = async () => {
     if (!replyTargetId || !session?.access_token) return;
@@ -668,12 +771,12 @@ export default function ProfileScreen() {
   const accent = savedCat?.color ?? '#3B82F6';
   const isPublicSaved = profileData?.account_type === 'public';
   const starsCount = profileData?.stars_count || 0;
+  const pendingFull = pendingAnnouncements.length >= MAX_PENDING_ANNOUNCEMENTS;
 
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar barStyle="light-content" backgroundColor="#070E26" />
 
-      {/* EN-TÊTE */}
       <View style={styles.header}>
         <TouchableOpacity style={styles.backBtn} accessibilityLabel="Retour" onPress={goHome}>
           <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
@@ -694,7 +797,6 @@ export default function ProfileScreen() {
           keyboardShouldPersistTaps="handled"
         >
           <View style={styles.pageRow}>
-            {/* ===== Aperçu de mon profil ===== */}
             <View style={styles.leftPane}>
               <TouchableOpacity
                 style={styles.heroPhoto}
@@ -815,7 +917,6 @@ export default function ProfileScreen() {
               </View>
             </View>
 
-            {/* ===== Formulaire ===== */}
             <View style={styles.formPane}>
               <Text style={styles.formTitle}>Modifier mon profil</Text>
               <Text style={styles.emailText}>{email}</Text>
@@ -973,7 +1074,190 @@ export default function ProfileScreen() {
             </View>
           </View>
 
-          {/* ===== Étoiles, commentaires et réponses reçus ===== */}
+          {/* ===== Mes annonces (provisoires & publiées) ===== */}
+          <View style={styles.announcementsWrap}>
+            <View style={styles.announcementsHeaderRow}>
+              <Text style={styles.colTitle}>Mes annonces</Text>
+              <View style={[styles.pendingBadge, pendingFull && styles.pendingBadgeFull]}>
+                <Text style={[styles.pendingBadgeText, pendingFull && styles.pendingBadgeTextFull]}>
+                  En attente : {pendingAnnouncements.length}/{MAX_PENDING_ANNOUNCEMENTS}
+                </Text>
+              </View>
+            </View>
+
+            {announcementError && (
+              <View style={styles.errorBanner}>
+                <Text style={styles.errorBannerText}>{announcementError}</Text>
+              </View>
+            )}
+
+            {announcementSuccess && (
+              <View style={[styles.statusBanner, styles.statusSuccess]}>
+                <Text style={styles.statusSuccessText}>{announcementSuccess}</Text>
+              </View>
+            )}
+
+            <View style={styles.announcementsRow}>
+              {/* Formulaire de création d'annonce provisoire */}
+              <View style={styles.announcementFormCol}>
+                <Text style={styles.subTitle}>Nouvelle annonce (validation requise)</Text>
+
+                <Text style={styles.label}>Titre</Text>
+                <TextInput
+                  style={styles.input}
+                  value={newTitle}
+                  onChangeText={setNewTitle}
+                  placeholder="Titre de votre annonce (min. 3 caractères)"
+                  placeholderTextColor="#64748B"
+                  editable={!pendingFull && !creatingAnnouncement}
+                />
+
+                <Text style={styles.label}>Contenu</Text>
+                <TextInput
+                  style={[styles.input, styles.announcementTextArea]}
+                  value={newContent}
+                  onChangeText={setNewContent}
+                  placeholder="Décrivez votre annonce en détail..."
+                  placeholderTextColor="#64748B"
+                  multiline
+                  numberOfLines={4}
+                  editable={!pendingFull && !creatingAnnouncement}
+                />
+
+                <Text style={styles.label}>Lien (optionnel)</Text>
+                <TextInput
+                  style={styles.input}
+                  value={newLinkUrl}
+                  onChangeText={setNewLinkUrl}
+                  placeholder="https://..."
+                  placeholderTextColor="#64748B"
+                  autoCapitalize="none"
+                  editable={!pendingFull && !creatingAnnouncement}
+                />
+
+                <Text style={styles.label}>Titre du lien (optionnel)</Text>
+                <TextInput
+                  style={styles.input}
+                  value={newLinkTitle}
+                  onChangeText={setNewLinkTitle}
+                  placeholder="Ex : Voir mon site"
+                  placeholderTextColor="#64748B"
+                  editable={!pendingFull && !creatingAnnouncement}
+                />
+
+                <TouchableOpacity
+                  style={[
+                    styles.saveBtn,
+                    (pendingFull || creatingAnnouncement) && styles.btnDisabled,
+                  ]}
+                  onPress={handleCreatePendingAnnouncement}
+                  disabled={pendingFull || creatingAnnouncement}
+                  activeOpacity={0.85}
+                >
+                  {creatingAnnouncement ? (
+                    <ActivityIndicator color="#FFFFFF" />
+                  ) : (
+                    <Text style={styles.saveBtnText}>
+                      {pendingFull
+                        ? `Limite atteinte (${MAX_PENDING_ANNOUNCEMENTS}/${MAX_PENDING_ANNOUNCEMENTS})`
+                        : 'Soumettre l’annonce'}
+                    </Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+
+              {/* Listes des annonces provisoires et publiées */}
+              <View style={styles.announcementListCol}>
+                <Text style={styles.subTitle}>
+                  En attente de validation ({pendingAnnouncements.length})
+                </Text>
+
+                {loadingAnnouncements ? (
+                  <ActivityIndicator color="#3B82F6" style={{ marginVertical: 14 }} />
+                ) : pendingAnnouncements.length === 0 ? (
+                  <Text style={styles.emptyText}>Aucune annonce en attente.</Text>
+                ) : (
+                  pendingAnnouncements.map((item) => (
+                    <View key={item.id} style={styles.announcementCard}>
+                      <View style={styles.announcementCardHeader}>
+                        <Text style={styles.announcementCardTitle} numberOfLines={2}>
+                          {item.title}
+                        </Text>
+                        <TouchableOpacity
+                          onPress={() => handleDeletePendingAnnouncement(item.id)}
+                          disabled={deletingPendingId === item.id}
+                          style={{ padding: 4 }}
+                        >
+                          {deletingPendingId === item.id ? (
+                            <ActivityIndicator size="small" color="#EF4444" />
+                          ) : (
+                            <Ionicons name="trash-outline" size={18} color="#EF4444" />
+                          )}
+                        </TouchableOpacity>
+                      </View>
+                      <Text style={styles.announcementCardBody}>{item.content}</Text>
+                      {item.link_url ? (
+                        <TouchableOpacity
+                          onPress={() => Linking.openURL(item.link_url!).catch(() => {})}
+                          style={styles.announcementLinkRow}
+                        >
+                          <Ionicons name="link-outline" size={14} color="#60A5FA" />
+                          <Text style={styles.linkText} numberOfLines={1}>
+                            {item.link_title || item.link_url}
+                          </Text>
+                        </TouchableOpacity>
+                      ) : null}
+                      <Text style={styles.metaText}>
+                        Soumise le {formatDate(item.created_at)} • En attente
+                      </Text>
+                    </View>
+                  ))
+                )}
+
+                <Text style={[styles.subTitle, { marginTop: 24 }]}>
+                  Annonces publiées ({publishedAnnouncements.length})
+                </Text>
+
+                {loadingAnnouncements ? (
+                  <ActivityIndicator color="#3B82F6" style={{ marginVertical: 14 }} />
+                ) : publishedAnnouncements.length === 0 ? (
+                  <Text style={styles.emptyText}>Aucune annonce publiée pour le moment.</Text>
+                ) : (
+                  publishedAnnouncements.map((item) => (
+                    <View key={item.id} style={styles.announcementCard}>
+                      <Text style={styles.announcementCardTitle} numberOfLines={2}>
+                        {item.title}
+                      </Text>
+                      <Text style={styles.announcementCardBody}>{item.content}</Text>
+                      {item.link_url ? (
+                        <TouchableOpacity
+                          onPress={() => Linking.openURL(item.link_url!).catch(() => {})}
+                          style={styles.announcementLinkRow}
+                        >
+                          <Ionicons name="link-outline" size={14} color="#60A5FA" />
+                          <Text style={styles.linkText} numberOfLines={1}>
+                            {item.link_title || item.link_url}
+                          </Text>
+                        </TouchableOpacity>
+                      ) : null}
+                      <View style={styles.announcementStatsRow}>
+                        <View style={styles.announcementStat}>
+                          <Ionicons name="heart-outline" size={14} color="#94A3B8" />
+                          <Text style={styles.metaText}>{item.likes_count}</Text>
+                        </View>
+                        <View style={styles.announcementStat}>
+                          <Ionicons name="chatbubble-outline" size={14} color="#94A3B8" />
+                          <Text style={styles.metaText}>{item.comments_count}</Text>
+                        </View>
+                        <Text style={styles.metaText}>{formatDate(item.created_at)}</Text>
+                      </View>
+                    </View>
+                  ))
+                )}
+              </View>
+            </View>
+          </View>
+
           {isPublicSaved && (
             <View style={styles.activityWrap}>
               {activityError && (
@@ -983,7 +1267,6 @@ export default function ProfileScreen() {
               )}
 
               <View style={styles.activityRow}>
-                {/* Étoiles */}
                 <View style={styles.starsCol}>
                   <Text style={styles.colTitle}>Étoiles reçues ({starsCount})</Text>
 
@@ -1028,7 +1311,6 @@ export default function ProfileScreen() {
                   )}
                 </View>
 
-                {/* Commentaires et réponses */}
                 <View style={styles.commentsCol}>
                   <Text style={styles.colTitle}>
                     Commentaires ({profileData?.comments_count ?? comments.length})
@@ -1196,7 +1478,118 @@ export default function ProfileScreen() {
 }
 
 const styles = StyleSheet.create({
-  // Étoiles et commentaires reçus
+  announcementsWrap: {
+    paddingHorizontal: 22,
+    paddingTop: 22,
+    paddingBottom: 26,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(148, 163, 184, 0.16)',
+  },
+  announcementsHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginBottom: 6,
+  },
+  announcementsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    columnGap: 40,
+    marginTop: 8,
+  },
+  announcementFormCol: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 360,
+    maxWidth: '100%',
+    paddingTop: 12,
+  },
+  announcementListCol: {
+    flexGrow: 1.2,
+    flexShrink: 1,
+    flexBasis: 400,
+    maxWidth: '100%',
+    paddingTop: 12,
+  },
+  subTitle: {
+    color: '#E2E8F0',
+    fontSize: 14,
+    fontWeight: '700',
+    marginBottom: 6,
+  },
+  pendingBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(59, 130, 246, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(59, 130, 246, 0.45)',
+  },
+  pendingBadgeFull: {
+    backgroundColor: 'rgba(245, 158, 11, 0.16)',
+    borderColor: 'rgba(245, 158, 11, 0.5)',
+  },
+  pendingBadgeText: {
+    color: '#93C5FD',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  pendingBadgeTextFull: {
+    color: '#FCD34D',
+  },
+  announcementTextArea: {
+    minHeight: 100,
+    textAlignVertical: 'top',
+  },
+  btnDisabled: {
+    opacity: 0.5,
+  },
+  announcementCard: {
+    backgroundColor: '#0D1B4B',
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.2)',
+    borderRadius: 12,
+    padding: 14,
+    marginTop: 10,
+  },
+  announcementCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  announcementCardTitle: {
+    flex: 1,
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '800',
+    marginBottom: 6,
+  },
+  announcementCardBody: {
+    color: '#E2E8F0',
+    fontSize: 14,
+    lineHeight: 20,
+    marginBottom: 8,
+  },
+  announcementLinkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 8,
+  },
+  announcementStatsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+    marginTop: 4,
+  },
+  announcementStat: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
   activityWrap: {
     paddingHorizontal: 22,
     paddingTop: 8,
@@ -1230,7 +1623,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   errorBanner: {
-    marginTop: 18,
+    marginTop: 12,
     backgroundColor: 'rgba(239, 68, 68, 0.14)',
     borderWidth: 1,
     borderColor: '#EF4444',
@@ -1353,8 +1746,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-
-  // Mise en page plein écran
   pageScroll: { flexGrow: 1 },
   pageRow: {
     flexDirection: 'row',
@@ -1416,7 +1807,6 @@ const styles = StyleSheet.create({
   },
   heroCategory: { fontSize: 14, fontWeight: '700' },
   heroPrivate: { color: '#94A3B8', fontSize: 13, fontWeight: '600' },
-
   previewInfo: {
     padding: 22,
   },
@@ -1504,8 +1894,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 19,
   },
-
-  // Langue
   langRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -1542,8 +1930,6 @@ const styles = StyleSheet.create({
   langNameActive: {
     color: '#BFDBFE',
   },
-
-  // Formulaire
   formPane: {
     flexGrow: 1.1,
     flexShrink: 1,
