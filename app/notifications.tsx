@@ -29,7 +29,10 @@ type NotificationCategory =
   | 'message'
   | 'profile_comment'
   | 'profile_comment_reply'
-  | 'profile_star';
+  | 'profile_star'
+  | 'announcement_like'
+  | 'announcement_comment'
+  | 'announcement_reply';
 
 interface NotificationItem {
   id: string;
@@ -79,6 +82,24 @@ const CATEGORY_CONFIG: Record<
     color: '#FBBF24',
     bg: 'rgba(251, 191, 36, 0.15)',
   },
+  announcement_like: {
+    label: 'Like annonce',
+    icon: 'heart',
+    color: '#EF4444',
+    bg: 'rgba(239, 68, 68, 0.15)',
+  },
+  announcement_comment: {
+    label: 'Commentaire annonce',
+    icon: 'megaphone',
+    color: '#F59E0B',
+    bg: 'rgba(245, 158, 11, 0.15)',
+  },
+  announcement_reply: {
+    label: 'Réponse annonce',
+    icon: 'return-down-forward',
+    color: '#A78BFA',
+    bg: 'rgba(167, 139, 250, 0.15)',
+  },
 };
 
 const FALLBACK_CONFIG = {
@@ -120,7 +141,6 @@ export default function NotificationsScreen() {
   const [pushBusy, setPushBusy] = useState<boolean>(false);
   const [pushMessage, setPushMessage] = useState<string | null>(null);
 
-  // Même lecture de session que les autres écrans (index, profile, [slug])
   const getToken = useCallback(async (): Promise<string | null> => {
     try {
       const raw = await AsyncStorage.getItem(SESSION_STORAGE_KEY);
@@ -210,8 +230,22 @@ export default function NotificationsScreen() {
       }
 
       // Étoiles et commentaires reçus : visibles sur « Mon profil »
-      if (item.category === 'profile_comment' || item.category === 'profile_star') {
+      if (
+        item.category === 'profile_comment' ||
+        item.category === 'profile_comment_reply' ||
+        item.category === 'profile_star'
+      ) {
         router.push('/profile');
+        return;
+      }
+
+      // Annonces : retour au fil principal (les annonces sont affichées dans l'intervalle des profils)
+      if (
+        item.category === 'announcement_like' ||
+        item.category === 'announcement_comment' ||
+        item.category === 'announcement_reply'
+      ) {
+        router.replace('/');
       }
     },
     [getToken, callNotificationsApi, router]
