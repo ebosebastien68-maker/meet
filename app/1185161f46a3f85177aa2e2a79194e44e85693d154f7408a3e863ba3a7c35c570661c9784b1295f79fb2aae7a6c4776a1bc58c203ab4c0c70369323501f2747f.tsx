@@ -88,7 +88,7 @@ export default function AdminScreen() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-admin-key': key,
+          Authorization: `Bearer ${key}`,
         },
         body: JSON.stringify(body),
       });
