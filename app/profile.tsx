@@ -50,32 +50,42 @@ interface UserProfile {
 interface ActivityUser {
   id: string;
   full_name: string;
-  avatar_url: string | null;
-  is_verified: boolean;
+  avatar_url?: string | null;
+  is_verified?: boolean;
+  account_type?: string | null;
+  language?: string | null;
 }
 
 interface StarItem {
   id: string;
   stars: number;
   created_at: string;
-  updated_at: string;
-  user: ActivityUser | null;
+  updated_at?: string;
+  user?: ActivityUser | null;
+  full_name?: string | null;
+  is_verified?: boolean;
 }
 
 interface ReplyItem {
   id: string;
-  comment_id: string;
+  comment_id?: string;
+  author_id?: string;
   content: string;
   created_at: string;
-  user: ActivityUser | null;
+  user?: ActivityUser | null;
+  full_name?: string | null;
+  is_verified?: boolean;
 }
 
 interface CommentItem {
   id: string;
+  author_id?: string;
   content: string;
   created_at: string;
-  user: ActivityUser | null;
-  replies: ReplyItem[];
+  user?: ActivityUser | null;
+  full_name?: string | null;
+  is_verified?: boolean;
+  replies?: ReplyItem[];
 }
 
 interface PendingAnnouncement {
@@ -202,7 +212,8 @@ function StarRow({ value, size = 14 }: { value: number; size?: number }) {
   );
 }
 
-function formatDate(iso: string): string {
+function formatDate(iso?: string | null): string {
+  if (!iso) return '';
   try {
     return new Date(iso).toLocaleDateString('fr-FR', {
       day: 'numeric',
@@ -212,6 +223,18 @@ function formatDate(iso: string): string {
   } catch {
     return '';
   }
+}
+
+function getAuthorName(item: { user?: ActivityUser | null; full_name?: string | null }): string {
+  return item.user?.full_name || item.full_name || 'Utilisateur';
+}
+
+function getAuthorVerified(item: { user?: ActivityUser | null; is_verified?: boolean }): boolean {
+  return Boolean(item.user?.is_verified ?? item.is_verified);
+}
+
+function getAuthorId(item: { user?: ActivityUser | null; author_id?: string }): string | undefined {
+  return item.user?.id || item.author_id;
 }
 
 export default function ProfileScreen() {
@@ -239,7 +262,7 @@ export default function ProfileScreen() {
     null
   );
 
-  // Étoiles, commentaires et réponses reçus
+  // Étoiles, commentaires et réponses reçus (même architecture que publicProfiles)
   const [starsList, setStarsList] = useState<StarItem[]>([]);
   const [comments, setComments] = useState<CommentItem[]>([]);
   const [loadingActivity, setLoadingActivity] = useState<boolean>(false);
@@ -267,6 +290,18 @@ export default function ProfileScreen() {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (token) headers.Authorization = `Bearer ${token}`;
     const res = await fetch(`${API_BASE_URL}/profile`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+    });
+    const json: any = await res.json().catch(() => ({}));
+    return { ok: res.ok, json };
+  };
+
+  const callProfilesApi = async (body: Record<string, any>, token?: string | null) => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch(`${API_BASE_URL}/profiles/public`, {
       method: 'POST',
       headers,
       body: JSON.stringify(body),
@@ -520,7 +555,10 @@ export default function ProfileScreen() {
         }
         if (nav.clipboard) {
           await nav.clipboard.writeText(message);
-          setStatusMessage({ type: 'success', text: 'Message copié. Vous pouvez le coller pour le partager.' });
+          setStatusMessage({
+            type: 'success',
+            text: 'Message copié. Vous pouvez le coller pour le partager.',
+          });
           return;
         }
       } catch {
@@ -537,28 +575,18 @@ export default function ProfileScreen() {
     }
   };
 
-  const callProfilesApi = async (body: Record<string, any>, token?: string | null) => {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (token) headers.Authorization = `Bearer ${token}`;
-    const res = await fetch(`${API_BASE_URL}/profiles/public`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(body),
-    });
-    const json: any = await res.json().catch(() => ({}));
-    return { ok: res.ok, json };
-  };
-
-  const loadActivity = async (token: string) => {
+  // Chargement via la même architecture unifiée que publicProfiles.ts (get_stars + list_comments)
+  const loadActivity = async (profileId: string) => {
     setLoadingActivity(true);
+    setActivityError(null);
     try {
       const [starsRes, commentsRes] = await Promise.all([
-        callProfileBackend({ action: 'get_my_stars' }, token),
-        callProfileBackend({ action: 'get_my_comments' }, token),
+        callProfilesApi({ action: 'get_stars', profile_id: profileId }),
+        callProfilesApi({ action: 'list_comments', profile_id: profileId }),
       ]);
 
       if (starsRes.ok) {
-        setStarsList(starsRes.json.stars || []);
+        setStarsList(Array.isArray(starsRes.json.stars) ? starsRes.json.stars : []);
         const summary = starsRes.json.summary;
         if (summary) {
           setProfileData((prev) =>
@@ -568,18 +596,26 @@ export default function ProfileScreen() {
                   stars_avg: Number(summary.stars_avg ?? 0),
                   stars_count: Number(summary.stars_count ?? 0),
                   views_count: Number(summary.views_count ?? prev.views_count ?? 0),
+                  comments_count: Number(summary.comments_count ?? prev.comments_count ?? 0),
                 }
               : prev
           );
         }
+      } else {
+        setActivityError(starsRes.json?.error || 'Impossible de charger les étoiles.');
       }
+
       if (commentsRes.ok) {
-        const list: CommentItem[] = commentsRes.json.comments || [];
+        const list: CommentItem[] = Array.isArray(commentsRes.json.comments)
+          ? commentsRes.json.comments
+          : [];
         setComments(list);
         setProfileData((prev) => (prev ? { ...prev, comments_count: list.length } : prev));
+      } else {
+        setActivityError(commentsRes.json?.error || 'Impossible de charger les commentaires.');
       }
-    } catch {
-      // Ignorer
+    } catch (err: any) {
+      setActivityError(err?.message || 'Erreur lors du chargement de l’activité.');
     } finally {
       setLoadingActivity(false);
     }
@@ -610,7 +646,7 @@ export default function ProfileScreen() {
     if (session?.access_token && profileData?.id) {
       loadAnnouncements(session.access_token);
       if (profileData.account_type === 'public') {
-        loadActivity(session.access_token);
+        loadActivity(profileData.id);
       }
     }
   }, [session?.access_token, profileData?.id, profileData?.account_type]);
@@ -621,7 +657,9 @@ export default function ProfileScreen() {
     setAnnouncementSuccess(null);
 
     if (pendingAnnouncements.length >= MAX_PENDING_ANNOUNCEMENTS) {
-      setAnnouncementError(`Limite atteinte (${MAX_PENDING_ANNOUNCEMENTS} annonces en attente maximum).`);
+      setAnnouncementError(
+        `Limite atteinte (${MAX_PENDING_ANNOUNCEMENTS} annonces en attente maximum).`
+      );
       return;
     }
 
@@ -1098,7 +1136,6 @@ export default function ProfileScreen() {
             )}
 
             <View style={styles.announcementsRow}>
-              {/* Formulaire de création d'annonce provisoire */}
               <View style={styles.announcementFormCol}>
                 <Text style={styles.subTitle}>Nouvelle annonce (validation requise)</Text>
 
@@ -1166,7 +1203,6 @@ export default function ProfileScreen() {
                 </TouchableOpacity>
               </View>
 
-              {/* Listes des annonces provisoires et publiées */}
               <View style={styles.announcementListCol}>
                 <Text style={styles.subTitle}>
                   En attente de validation ({pendingAnnouncements.length})
@@ -1275,39 +1311,38 @@ export default function ProfileScreen() {
                   ) : starsList.length === 0 ? (
                     <Text style={styles.emptyText}>Aucune note reçue pour le moment.</Text>
                   ) : (
-                    starsList.map((row) => (
-                      <View key={row.id} style={styles.rowItem}>
-                        <View style={styles.smallAvatar}>
-                          {row.user?.avatar_url ? (
-                            <Image
-                              source={{ uri: row.user.avatar_url }}
-                              style={styles.smallAvatarImg}
-                            />
-                          ) : (
+                    starsList.map((row) => {
+                      const authorName = getAuthorName(row);
+                      const authorVerified = getAuthorVerified(row);
+                      return (
+                        <View key={row.id} style={styles.rowItem}>
+                          <View style={styles.smallAvatar}>
                             <Text style={styles.smallAvatarText}>
-                              {(row.user?.full_name || 'U').slice(0, 1).toUpperCase()}
+                              {authorName.slice(0, 1).toUpperCase()}
                             </Text>
-                          )}
-                        </View>
-                        <View style={{ flex: 1 }}>
-                          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                            <Text style={styles.authorName} numberOfLines={1}>
-                              {row.user?.full_name || 'Utilisateur'}
-                            </Text>
-                            {row.user?.is_verified && (
-                              <Ionicons
-                                name="checkmark-circle"
-                                size={15}
-                                color="#3B82F6"
-                                style={{ marginLeft: 5 }}
-                              />
-                            )}
                           </View>
-                          <Text style={styles.metaText}>{formatDate(row.updated_at)}</Text>
+                          <View style={{ flex: 1 }}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                              <Text style={styles.authorName} numberOfLines={1}>
+                                {authorName}
+                              </Text>
+                              {authorVerified && (
+                                <Ionicons
+                                  name="checkmark-circle"
+                                  size={15}
+                                  color="#3B82F6"
+                                  style={{ marginLeft: 5 }}
+                                />
+                              )}
+                            </View>
+                            <Text style={styles.metaText}>
+                              {formatDate(row.updated_at || row.created_at)}
+                            </Text>
+                          </View>
+                          <StarRow value={row.stars} size={15} />
                         </View>
-                        <StarRow value={row.stars} size={15} />
-                      </View>
-                    ))
+                      );
+                    })
                   )}
                 </View>
 
@@ -1322,28 +1357,22 @@ export default function ProfileScreen() {
                     <Text style={styles.emptyText}>Aucun commentaire pour le moment.</Text>
                   ) : (
                     comments.map((c) => {
-                      const authorVerified = Boolean(c.user?.is_verified);
-                      const isOwnComment = myUserId && c.user?.id === myUserId;
+                      const authorName = getAuthorName(c);
+                      const authorVerified = getAuthorVerified(c);
+                      const isOwnComment = myUserId && getAuthorId(c) === myUserId;
                       return (
                         <View key={c.id} style={styles.cmItem}>
                           <View style={styles.cmHeader}>
                             <View style={styles.smallAvatar}>
-                              {c.user?.avatar_url ? (
-                                <Image
-                                  source={{ uri: c.user.avatar_url }}
-                                  style={styles.smallAvatarImg}
-                                />
-                              ) : (
-                                <Text style={styles.smallAvatarText}>
-                                  {(c.user?.full_name || 'U').slice(0, 1).toUpperCase()}
-                                </Text>
-                              )}
+                              <Text style={styles.smallAvatarText}>
+                                {authorName.slice(0, 1).toUpperCase()}
+                              </Text>
                             </View>
 
                             <View style={{ flex: 1 }}>
                               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                                 <Text style={styles.authorName} numberOfLines={1}>
-                                  {c.user?.full_name || 'Utilisateur'}
+                                  {authorName}
                                 </Text>
                                 {authorVerified && (
                                   <Ionicons
@@ -1371,8 +1400,9 @@ export default function ProfileScreen() {
                           />
 
                           {(c.replies || []).map((r) => {
-                            const replyVerified = Boolean(r.user?.is_verified);
-                            const isMine = myUserId && r.user?.id === myUserId;
+                            const replyName = getAuthorName(r);
+                            const replyVerified = getAuthorVerified(r);
+                            const isMine = myUserId && getAuthorId(r) === myUserId;
                             return (
                               <View key={r.id} style={styles.replyItem}>
                                 <View
@@ -1386,9 +1416,7 @@ export default function ProfileScreen() {
                                   <View
                                     style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}
                                   >
-                                    <Text style={styles.replyAuthor}>
-                                      {r.user?.full_name || 'Utilisateur'}
-                                    </Text>
+                                    <Text style={styles.replyAuthor}>{replyName}</Text>
                                     {replyVerified && (
                                       <Ionicons
                                         name="checkmark-circle"
@@ -1650,7 +1678,6 @@ const styles = StyleSheet.create({
     marginRight: 2,
     overflow: 'hidden',
   },
-  smallAvatarImg: { width: 36, height: 36, borderRadius: 18 },
   smallAvatarText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
   authorName: { color: '#FFFFFF', fontSize: 14, fontWeight: '700', flexShrink: 1 },
   metaText: { color: '#64748B', fontSize: 12, marginTop: 2 },
