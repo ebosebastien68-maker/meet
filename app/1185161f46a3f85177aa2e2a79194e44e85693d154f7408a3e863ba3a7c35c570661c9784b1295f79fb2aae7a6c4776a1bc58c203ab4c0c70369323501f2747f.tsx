@@ -3,6 +3,7 @@ import React, { useState, useCallback } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Platform,
   SafeAreaView,
   ScrollView,
   StatusBar,
@@ -19,14 +20,17 @@ import { API_BASE_URL } from '../lib/api';
 
 const ADMIN_KEY_STORAGE = '@meet_admin_secret_key';
 
-type AdminTab = 'accounts' | 'profiles' | 'announcements' | 'pending';
+type AdminTab = 'accounts' | 'profiles' | 'announcements' | 'pending' | 'search';
+type ProfileSubAction = 'star' | 'comment' | 'reply';
+type AnnouncementSubAction = 'like' | 'comment' | 'reply';
+type SelectionMode = 'manual' | 'auto';
+type SearchMode = 'profiles' | 'announcements';
 
 interface AdminAccount {
   id: string;
   full_name: string;
   is_verified: boolean;
   language: string;
-  account_type: string;
   created_at: string;
 }
 
@@ -42,6 +46,39 @@ interface PendingAnnouncement {
   created_at: string;
 }
 
+interface ProfileSearchResult {
+  id: string;
+  full_name: string;
+  slug: string | null;
+  is_verified: boolean;
+  account_type: string;
+  created_at: string;
+}
+
+interface AnnouncementSearchResult {
+  id: string;
+  profile_id: string;
+  title: string;
+  content: string;
+  likes_count: number;
+  comments_count: number;
+  created_at: string;
+}
+
+interface CommentWithReplies {
+  id: string;
+  author_id: string;
+  content: string;
+  created_at: string;
+  replies: {
+    id: string;
+    comment_id: string;
+    author_id: string;
+    content: string;
+    created_at: string;
+  }[];
+}
+
 export default function AdminScreen() {
   const router = useRouter();
 
@@ -49,37 +86,69 @@ export default function AdminScreen() {
   const [authenticated, setAuthenticated] = useState<boolean>(false);
   const [authLoading, setAuthLoading] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<AdminTab>('accounts');
+  const [busy, setBusy] = useState<boolean>(false);
 
-  // Gestion des comptes admin_id (fake_profiles)
+  // Onglet Comptes
   const [newNamesText, setNewNamesText] = useState<string>('');
   const [newLang, setNewLang] = useState<string>('fr');
   const [newVerified, setNewVerified] = useState<boolean>(false);
   const [accounts, setAccounts] = useState<AdminAccount[]>([]);
   const [accountsSearch, setAccountsSearch] = useState<string>('');
-  const [selectedAdminIds, setSelectedAdminIds] = useState<Record<string, boolean>>({});
-  const [bulkCount, setBulkCount] = useState<string>('');
-  const [busy, setBusy] = useState<boolean>(false);
 
-  // Actions sur les profils
-  const [targetProfileId, setTargetProfileId] = useState<string>('');
-  const [targetCommentId, setTargetCommentId] = useState<string>('');
-  const [starValue, setStarValue] = useState<number>(5);
-  const [profileContentsText, setProfileContentsText] = useState<string>('');
+  // Onglet Profils
+  const [profileSubAction, setProfileSubAction] = useState<ProfileSubAction>('star');
+  const [profileTargetId, setProfileTargetId] = useState<string>('');
+  const [profileStarValue, setProfileStarValue] = useState<number>(5);
+  const [profileMode, setProfileMode] = useState<SelectionMode>('manual');
+  const [profileAutoCount, setProfileAutoCount] = useState<string>('5');
+  const [profileAdminSearch, setProfileAdminSearch] = useState<string>('');
+  const [profileAdminResults, setProfileAdminResults] = useState<AdminAccount[]>([]);
+  const [profileSelectedAdmins, setProfileSelectedAdmins] = useState<Record<string, AdminAccount>>({});
+  const [profileContentText, setProfileContentText] = useState<string>('');
 
-  // Actions sur les annonces
-  const [targetAnnouncementId, setTargetAnnouncementId] = useState<string>('');
-  const [targetAnnCommentId, setTargetAnnCommentId] = useState<string>('');
-  const [annContentsText, setAnnContentsText] = useState<string>('');
+  // Onglet Annonces
+  const [annSubAction, setAnnSubAction] = useState<AnnouncementSubAction>('like');
+  const [annTargetId, setAnnTargetId] = useState<string>('');
+  const [annMode, setAnnMode] = useState<SelectionMode>('manual');
+  const [annAutoCount, setAnnAutoCount] = useState<string>('5');
+  const [annAdminSearch, setAnnAdminSearch] = useState<string>('');
+  const [annAdminResults, setAnnAdminResults] = useState<AdminAccount[]>([]);
+  const [annSelectedAdmins, setAnnSelectedAdmins] = useState<Record<string, AdminAccount>>({});
+  const [annContentText, setAnnContentText] = useState<string>('');
 
-  // Annonces provisoires (announcements_pending)
+  // Onglet Pending (créées par les utilisateurs authentifiés)
   const [pendingList, setPendingList] = useState<PendingAnnouncement[]>([]);
-  const [pendingProfileId, setPendingProfileId] = useState<string>('');
-  const [pendingTitle, setPendingTitle] = useState<string>('');
-  const [pendingContent, setPendingContent] = useState<string>('');
-  const [pendingImagesText, setPendingImagesText] = useState<string>('');
-  const [pendingVideosText, setPendingVideosText] = useState<string>('');
-  const [pendingLinkUrl, setPendingLinkUrl] = useState<string>('');
-  const [pendingLinkTitle, setPendingLinkTitle] = useState<string>('');
+
+  // Onglet Recherche d'ID
+  const [searchMode, setSearchMode] = useState<SearchMode>('profiles');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [profileResults, setProfileResults] = useState<ProfileSearchResult[]>([]);
+  const [announcementResults, setAnnouncementResults] = useState<AnnouncementSearchResult[]>([]);
+  const [selectedProfileInfo, setSelectedProfileInfo] = useState<ProfileSearchResult | null>(null);
+  const [selectedAnnInfo, setSelectedAnnInfo] = useState<AnnouncementSearchResult | null>(null);
+  const [inspectedComments, setInspectedComments] = useState<CommentWithReplies[]>([]);
+  const [loadingComments, setLoadingComments] = useState<boolean>(false);
+
+  const showAlert = (title: string, message: string) => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      window.alert(`${title}\n${message}`);
+      return;
+    }
+    Alert.alert(title, message);
+  };
+
+  const copyId = async (label: string, value: string) => {
+    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && (navigator as any).clipboard) {
+      try {
+        await (navigator as any).clipboard.writeText(value);
+        showAlert('Copié', `${label} : ${value}`);
+        return;
+      } catch {
+        // Ignorer
+      }
+    }
+    showAlert(label, value);
+  };
 
   const callAdminApi = useCallback(
     async (body: Record<string, any>, keyOverride?: string) => {
@@ -137,36 +206,13 @@ export default function AdminScreen() {
       await AsyncStorage.setItem(ADMIN_KEY_STORAGE, key).catch(() => {});
       setAuthenticated(true);
     } catch (err: any) {
-      Alert.alert('Accès refusé', err.message || 'Clé administrateur invalide.');
+      showAlert('Accès refusé', err.message || 'Clé administrateur invalide.');
     } finally {
       setAuthLoading(false);
     }
   };
 
-  const getAuthorSelectorPayload = () => {
-    const ids = Object.keys(selectedAdminIds).filter((id) => selectedAdminIds[id]);
-    if (ids.length > 0) return { admin_ids: ids };
-    const n = Number(bulkCount);
-    if (Number.isFinite(n) && n > 0) return { count: Math.floor(n) };
-    return null;
-  };
-
-  const selectedCount = Object.values(selectedAdminIds).filter(Boolean).length;
-
-  const toggleAdminSelection = (id: string) => {
-    setSelectedAdminIds((prev) => ({ ...prev, [id]: !prev[id] }));
-  };
-
-  const selectAllVisible = () => {
-    const next: Record<string, boolean> = {};
-    accounts.forEach((a) => {
-      next[a.id] = true;
-    });
-    setSelectedAdminIds(next);
-  };
-
-  const clearSelection = () => setSelectedAdminIds({});
-
+  // ===== Onglet Comptes =====
   const handleCreateAccounts = async () => {
     const full_names = newNamesText
       .split(/\r?\n|,/)
@@ -174,7 +220,7 @@ export default function AdminScreen() {
       .filter(Boolean);
 
     if (full_names.length === 0) {
-      Alert.alert('Info', 'Entrez au moins un nom complet (un par ligne ou séparé par des virgules).');
+      showAlert('Info', 'Entrez au moins un nom complet (un par ligne ou séparé par des virgules).');
       return;
     }
 
@@ -189,224 +235,195 @@ export default function AdminScreen() {
       if (!ok) throw new Error(json.error || 'Création impossible.');
       setNewNamesText('');
       await loadAccounts();
-      Alert.alert('Succès', `${json.count} compte(s) admin créé(s).`);
+      showAlert('Succès', `${json.count} compte(s) admin créé(s).`);
     } catch (err: any) {
-      Alert.alert('Erreur', err.message);
+      showAlert('Erreur', err.message);
     } finally {
       setBusy(false);
     }
   };
 
-  const handleBulkStar = async () => {
-    const selector = getAuthorSelectorPayload();
-    if (!selector) {
-      Alert.alert('Info', 'Sélectionnez des comptes ou indiquez un nombre (count).');
+  // ===== Recherche manuelle d'admin_users =====
+  const searchAdminUsersFor = async (scope: 'profile' | 'announcement') => {
+    const term = scope === 'profile' ? profileAdminSearch.trim() : annAdminSearch.trim();
+    setBusy(true);
+    try {
+      const { ok, json } = await callAdminApi({
+        action: 'list_admin_accounts',
+        search: term,
+        limit: 50,
+        offset: 0,
+      });
+      if (!ok) throw new Error(json.error || 'Recherche impossible.');
+      if (scope === 'profile') setProfileAdminResults(json.accounts || []);
+      else setAnnAdminResults(json.accounts || []);
+    } catch (err: any) {
+      showAlert('Erreur', err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleManualAdmin = (scope: 'profile' | 'announcement', acc: AdminAccount) => {
+    if (scope === 'profile') {
+      setProfileSelectedAdmins((prev) => {
+        const next = { ...prev };
+        if (next[acc.id]) delete next[acc.id];
+        else next[acc.id] = acc;
+        return next;
+      });
+    } else {
+      setAnnSelectedAdmins((prev) => {
+        const next = { ...prev };
+        if (next[acc.id]) delete next[acc.id];
+        else next[acc.id] = acc;
+        return next;
+      });
+    }
+  };
+
+  const parseContents = (mode: SelectionMode, text: string): string[] => {
+    const trimmed = text.trim();
+    if (!trimmed) return [];
+    if (mode === 'auto') {
+      return trimmed
+        .split(';')
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+    return [trimmed];
+  };
+
+  // ===== Onglet Profils : Exécution =====
+  const handleExecuteProfileAction = async () => {
+    const targetId = profileTargetId.trim();
+    if (!targetId) {
+      showAlert(
+        'Info',
+        profileSubAction === 'reply' ? 'Entrez le comment_id cible.' : 'Entrez le user_id cible.'
+      );
       return;
     }
-    if (!targetProfileId.trim()) {
-      Alert.alert('Info', 'Entrez le profile_id cible.');
+
+    const selector =
+      profileMode === 'manual'
+        ? { admin_ids: Object.keys(profileSelectedAdmins) }
+        : { count: Math.floor(Number(profileAutoCount) || 0) };
+
+    if (profileMode === 'manual' && (!selector.admin_ids || selector.admin_ids.length === 0)) {
+      showAlert('Info', 'Sélectionnez au moins un admin_id dans la liste.');
+      return;
+    }
+    if (profileMode === 'auto' && (!selector.count || selector.count <= 0)) {
+      showAlert('Info', 'Indiquez un nombre valide d’admin_id.');
       return;
     }
 
     setBusy(true);
     try {
-      const { ok, json } = await callAdminApi({
-        action: 'bulk_star_profile',
-        profile_id: targetProfileId.trim(),
-        stars: starValue,
-        ...selector,
-      });
-      if (!ok) throw new Error(json.error || 'Action impossible.');
-      Alert.alert('Succès', `${json.count} étoile(s) attribuée(s).`);
+      if (profileSubAction === 'star') {
+        const { ok, json } = await callAdminApi({
+          action: 'bulk_star_profile',
+          profile_id: targetId,
+          stars: profileStarValue,
+          ...selector,
+        });
+        if (!ok) throw new Error(json.error || 'Action impossible.');
+        showAlert('Succès', `${json.count} note(s) de ${profileStarValue} étoile(s) attribuée(s).`);
+      } else {
+        const contents = parseContents(profileMode, profileContentText);
+        if (contents.length === 0) {
+          showAlert('Info', 'Saisissez un texte (en auto, séparez plusieurs textes par ;).');
+          return;
+        }
+        const action =
+          profileSubAction === 'comment' ? 'bulk_comment_profile' : 'bulk_reply_profile_comment';
+        const payload: Record<string, any> = {
+          action,
+          contents,
+          ...selector,
+        };
+        if (profileSubAction === 'comment') payload.profile_id = targetId;
+        else payload.comment_id = targetId;
+
+        const { ok, json } = await callAdminApi(payload);
+        if (!ok) throw new Error(json.error || 'Action impossible.');
+        setProfileContentText('');
+        showAlert('Succès', `${json.count} publication(s) effectuée(s).`);
+      }
     } catch (err: any) {
-      Alert.alert('Erreur', err.message);
+      showAlert('Erreur', err.message);
     } finally {
       setBusy(false);
     }
   };
 
-  const handleBulkCommentProfile = async () => {
-    const selector = getAuthorSelectorPayload();
-    const contents = profileContentsText
-      .split(/\r?\n/)
-      .map((s) => s.trim())
-      .filter(Boolean);
+  // ===== Onglet Annonces : Exécution =====
+  const handleExecuteAnnouncementAction = async () => {
+    const targetId = annTargetId.trim();
+    if (!targetId) {
+      showAlert(
+        'Info',
+        annSubAction === 'reply' ? 'Entrez le comment_id cible.' : 'Entrez l’announcement_id cible.'
+      );
+      return;
+    }
 
-    if (!selector || !targetProfileId.trim() || contents.length === 0) {
-      Alert.alert('Info', 'profile_id, sélection de comptes et au moins un texte requis.');
+    const selector =
+      annMode === 'manual'
+        ? { admin_ids: Object.keys(annSelectedAdmins) }
+        : { count: Math.floor(Number(annAutoCount) || 0) };
+
+    if (annMode === 'manual' && (!selector.admin_ids || selector.admin_ids.length === 0)) {
+      showAlert('Info', 'Sélectionnez au moins un admin_id dans la liste.');
+      return;
+    }
+    if (annMode === 'auto' && (!selector.count || selector.count <= 0)) {
+      showAlert('Info', 'Indiquez un nombre valide d’admin_id.');
       return;
     }
 
     setBusy(true);
     try {
-      const { ok, json } = await callAdminApi({
-        action: 'bulk_comment_profile',
-        profile_id: targetProfileId.trim(),
-        contents,
-        ...selector,
-      });
-      if (!ok) throw new Error(json.error || 'Action impossible.');
-      Alert.alert('Succès', `${json.count} commentaire(s) publié(s).`);
+      if (annSubAction === 'like') {
+        const { ok, json } = await callAdminApi({
+          action: 'bulk_like_announcement',
+          announcement_id: targetId,
+          ...selector,
+        });
+        if (!ok) throw new Error(json.error || 'Action impossible.');
+        showAlert('Succès', `${json.count} like(s) ajouté(s).`);
+      } else {
+        const contents = parseContents(annMode, annContentText);
+        if (contents.length === 0) {
+          showAlert('Info', 'Saisissez un texte (en auto, séparez plusieurs textes par ;).');
+          return;
+        }
+        const action =
+          annSubAction === 'comment'
+            ? 'bulk_comment_announcement'
+            : 'bulk_reply_announcement_comment';
+        const payload: Record<string, any> = {
+          action,
+          contents,
+          ...selector,
+        };
+        if (annSubAction === 'comment') payload.announcement_id = targetId;
+        else payload.comment_id = targetId;
+
+        const { ok, json } = await callAdminApi(payload);
+        if (!ok) throw new Error(json.error || 'Action impossible.');
+        setAnnContentText('');
+        showAlert('Succès', `${json.count} publication(s) effectuée(s).`);
+      }
     } catch (err: any) {
-      Alert.alert('Erreur', err.message);
+      showAlert('Erreur', err.message);
     } finally {
       setBusy(false);
     }
   };
 
-  const handleBulkReplyProfile = async () => {
-    const selector = getAuthorSelectorPayload();
-    const contents = profileContentsText
-      .split(/\r?\n/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-
-    if (!selector || !targetCommentId.trim() || contents.length === 0) {
-      Alert.alert('Info', 'comment_id, sélection de comptes et au moins un texte requis.');
-      return;
-    }
-
-    setBusy(true);
-    try {
-      const { ok, json } = await callAdminApi({
-        action: 'bulk_reply_profile_comment',
-        comment_id: targetCommentId.trim(),
-        contents,
-        ...selector,
-      });
-      if (!ok) throw new Error(json.error || 'Action impossible.');
-      Alert.alert('Succès', `${json.count} réponse(s) publiée(s).`);
-    } catch (err: any) {
-      Alert.alert('Erreur', err.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleBulkLikeAnnouncement = async () => {
-    const selector = getAuthorSelectorPayload();
-    if (!selector || !targetAnnouncementId.trim()) {
-      Alert.alert('Info', 'announcement_id et sélection de comptes requis.');
-      return;
-    }
-
-    setBusy(true);
-    try {
-      const { ok, json } = await callAdminApi({
-        action: 'bulk_like_announcement',
-        announcement_id: targetAnnouncementId.trim(),
-        ...selector,
-      });
-      if (!ok) throw new Error(json.error || 'Action impossible.');
-      Alert.alert('Succès', `${json.count} like(s) ajouté(s).`);
-    } catch (err: any) {
-      Alert.alert('Erreur', err.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleBulkCommentAnnouncement = async () => {
-    const selector = getAuthorSelectorPayload();
-    const contents = annContentsText
-      .split(/\r?\n/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-
-    if (!selector || !targetAnnouncementId.trim() || contents.length === 0) {
-      Alert.alert('Info', 'announcement_id, sélection de comptes et au moins un texte requis.');
-      return;
-    }
-
-    setBusy(true);
-    try {
-      const { ok, json } = await callAdminApi({
-        action: 'bulk_comment_announcement',
-        announcement_id: targetAnnouncementId.trim(),
-        contents,
-        ...selector,
-      });
-      if (!ok) throw new Error(json.error || 'Action impossible.');
-      Alert.alert('Succès', `${json.count} commentaire(s) d’annonce publié(s).`);
-    } catch (err: any) {
-      Alert.alert('Erreur', err.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleBulkReplyAnnouncement = async () => {
-    const selector = getAuthorSelectorPayload();
-    const contents = annContentsText
-      .split(/\r?\n/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-
-    if (!selector || !targetAnnCommentId.trim() || contents.length === 0) {
-      Alert.alert('Info', 'comment_id annonce, sélection de comptes et texte requis.');
-      return;
-    }
-
-    setBusy(true);
-    try {
-      const { ok, json } = await callAdminApi({
-        action: 'bulk_reply_announcement_comment',
-        comment_id: targetAnnCommentId.trim(),
-        contents,
-        ...selector,
-      });
-      if (!ok) throw new Error(json.error || 'Action impossible.');
-      Alert.alert('Succès', `${json.count} réponse(s) d’annonce publiée(s).`);
-    } catch (err: any) {
-      Alert.alert('Erreur', err.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleCreatePending = async () => {
-    if (!pendingProfileId.trim() || !pendingTitle.trim() || !pendingContent.trim()) {
-      Alert.alert('Info', 'profile_id, titre et contenu requis.');
-      return;
-    }
-
-    const image_urls = pendingImagesText
-      .split(/\r?\n|,/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const video_urls = pendingVideosText
-      .split(/\r?\n|,/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-
-    setBusy(true);
-    try {
-      const { ok, json } = await callAdminApi({
-        action: 'create_pending_announcement',
-        profile_id: pendingProfileId.trim(),
-        title: pendingTitle.trim(),
-        content: pendingContent.trim(),
-        image_urls,
-        video_urls,
-        link_url: pendingLinkUrl.trim() || undefined,
-        link_title: pendingLinkTitle.trim() || undefined,
-      });
-      if (!ok) throw new Error(json.error || 'Création impossible.');
-      setPendingTitle('');
-      setPendingContent('');
-      setPendingImagesText('');
-      setPendingVideosText('');
-      setPendingLinkUrl('');
-      setPendingLinkTitle('');
-      await loadPending();
-      Alert.alert('Succès', 'Annonce ajoutée en attente (max 5 par utilisateur).');
-    } catch (err: any) {
-      Alert.alert('Erreur', err.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
+  // ===== Onglet Pending =====
   const handleApprovePending = async (pendingId: string) => {
     setBusy(true);
     try {
@@ -416,9 +433,9 @@ export default function AdminScreen() {
       });
       if (!ok) throw new Error(json.error || 'Validation impossible.');
       setPendingList((prev) => prev.filter((item) => item.id !== pendingId));
-      Alert.alert('Validée', 'Annonce publiée dans la table announcements.');
+      showAlert('Validée', 'Annonce publiée dans la table announcements.');
     } catch (err: any) {
-      Alert.alert('Erreur', err.message);
+      showAlert('Erreur', err.message);
     } finally {
       setBusy(false);
     }
@@ -434,10 +451,183 @@ export default function AdminScreen() {
       if (!ok) throw new Error(json.error || 'Suppression impossible.');
       setPendingList((prev) => prev.filter((item) => item.id !== pendingId));
     } catch (err: any) {
-      Alert.alert('Erreur', err.message);
+      showAlert('Erreur', err.message);
     } finally {
       setBusy(false);
     }
+  };
+
+  // ===== Onglet Recherche d'ID =====
+  const handleRunIdSearch = async () => {
+    setBusy(true);
+    setSelectedProfileInfo(null);
+    setSelectedAnnInfo(null);
+    setInspectedComments([]);
+    try {
+      if (searchMode === 'profiles') {
+        const { ok, json } = await callAdminApi({
+          action: 'search_profiles',
+          search: searchQuery.trim(),
+          limit: 30,
+        });
+        if (!ok) throw new Error(json.error || 'Recherche impossible.');
+        setProfileResults(json.profiles || []);
+      } else {
+        const { ok, json } = await callAdminApi({
+          action: 'search_announcements',
+          search: searchQuery.trim(),
+          limit: 30,
+        });
+        if (!ok) throw new Error(json.error || 'Recherche impossible.');
+        setAnnouncementResults(json.announcements || []);
+      }
+    } catch (err: any) {
+      showAlert('Erreur', err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleInspectProfile = async (p: ProfileSearchResult) => {
+    setSelectedProfileInfo(p);
+    setSelectedAnnInfo(null);
+    setLoadingComments(true);
+    try {
+      const { ok, json } = await callAdminApi({
+        action: 'get_profile_comments',
+        profile_id: p.id,
+      });
+      if (!ok) throw new Error(json.error || 'Impossible de charger les commentaires.');
+      setInspectedComments(json.comments || []);
+    } catch (err: any) {
+      showAlert('Erreur', err.message);
+    } finally {
+      setLoadingComments(false);
+    }
+  };
+
+  const handleInspectAnnouncement = async (a: AnnouncementSearchResult) => {
+    setSelectedAnnInfo(a);
+    setSelectedProfileInfo(null);
+    setLoadingComments(true);
+    try {
+      const { ok, json } = await callAdminApi({
+        action: 'get_announcement_comments',
+        announcement_id: a.id,
+      });
+      if (!ok) throw new Error(json.error || 'Impossible de charger les commentaires.');
+      setInspectedComments(json.comments || []);
+    } catch (err: any) {
+      showAlert('Erreur', err.message);
+    } finally {
+      setLoadingComments(false);
+    }
+  };
+
+  const renderAdminSelector = (scope: 'profile' | 'announcement') => {
+    const mode = scope === 'profile' ? profileMode : annMode;
+    const setMode = scope === 'profile' ? setProfileMode : setAnnMode;
+    const autoCount = scope === 'profile' ? profileAutoCount : annAutoCount;
+    const setAutoCount = scope === 'profile' ? setProfileAutoCount : setAnnAutoCount;
+    const searchVal = scope === 'profile' ? profileAdminSearch : annAdminSearch;
+    const setSearchVal = scope === 'profile' ? setProfileAdminSearch : setAnnAdminSearch;
+    const results = scope === 'profile' ? profileAdminResults : annAdminResults;
+    const selectedMap = scope === 'profile' ? profileSelectedAdmins : annSelectedAdmins;
+    const selectedList = Object.values(selectedMap);
+
+    return (
+      <View style={styles.selectorBox}>
+        <Text style={styles.subLabel}>Choix des admin_id</Text>
+        <View style={styles.row}>
+          <TouchableOpacity
+            style={[styles.modeBtn, mode === 'manual' && styles.modeBtnActive]}
+            onPress={() => setMode('manual')}
+          >
+            <Text style={[styles.modeBtnText, mode === 'manual' && styles.modeBtnTextActive]}>
+              Manuel
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.modeBtn, mode === 'auto' && styles.modeBtnActive]}
+            onPress={() => setMode('auto')}
+          >
+            <Text style={[styles.modeBtnText, mode === 'auto' && styles.modeBtnTextActive]}>
+              Automatique
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {mode === 'auto' ? (
+          <View style={{ marginTop: 10 }}>
+            <TextInput
+              style={styles.input}
+              placeholder="Nombre d’admin_id (ex: 10)"
+              placeholderTextColor="#64748B"
+              keyboardType="numeric"
+              value={autoCount}
+              onChangeText={setAutoCount}
+            />
+          </View>
+        ) : (
+          <View style={{ marginTop: 10 }}>
+            <View style={styles.row}>
+              <TextInput
+                style={[styles.input, { flex: 1, marginBottom: 0 }]}
+                placeholder="Rechercher un nom complet..."
+                placeholderTextColor="#64748B"
+                value={searchVal}
+                onChangeText={setSearchVal}
+              />
+              <TouchableOpacity
+                style={styles.secondaryBtn}
+                onPress={() => searchAdminUsersFor(scope)}
+              >
+                <Ionicons name="search" size={18} color="#FFFFFF" />
+              </TouchableOpacity>
+            </View>
+
+            {selectedList.length > 0 && (
+              <View style={styles.selectedChipsWrap}>
+                {selectedList.map((s) => (
+                  <TouchableOpacity
+                    key={s.id}
+                    style={styles.selectedChip}
+                    onPress={() => toggleManualAdmin(scope, s)}
+                  >
+                    <Text style={styles.selectedChipText}>{s.full_name}</Text>
+                    <Ionicons name="close-circle" size={15} color="#93C5FD" />
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+
+            {results.length > 0 && (
+              <View style={{ marginTop: 8 }}>
+                {results.map((acc) => {
+                  const checked = Boolean(selectedMap[acc.id]);
+                  return (
+                    <TouchableOpacity
+                      key={acc.id}
+                      style={[styles.accountRow, checked && styles.accountRowActive]}
+                      onPress={() => toggleManualAdmin(scope, acc)}
+                    >
+                      <Ionicons
+                        name={checked ? 'checkbox' : 'square-outline'}
+                        size={19}
+                        color={checked ? '#3B82F6' : '#64748B'}
+                      />
+                      <Text style={styles.accountNameInline}>
+                        {acc.full_name} {acc.is_verified ? '✓' : ''}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
+          </View>
+        )}
+      </View>
+    );
   };
 
   if (!authenticated) {
@@ -501,13 +691,19 @@ export default function AdminScreen() {
         </TouchableOpacity>
       </View>
 
-      <View style={styles.tabsRow}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.tabsScroll}
+        contentContainerStyle={styles.tabsRow}
+      >
         {(
           [
             { key: 'accounts', label: 'Comptes' },
             { key: 'profiles', label: 'Profils' },
             { key: 'announcements', label: 'Annonces' },
             { key: 'pending', label: `Pending (${pendingList.length})` },
+            { key: 'search', label: 'Recherche ID' },
           ] as { key: AdminTab; label: string }[]
         ).map((t) => (
           <TouchableOpacity
@@ -520,23 +716,10 @@ export default function AdminScreen() {
             </Text>
           </TouchableOpacity>
         ))}
-      </View>
-
-      <View style={styles.selectionBar}>
-        <Text style={styles.selectionText}>
-          Sélectionnés : {selectedCount} {bulkCount ? `| Masse : ${bulkCount}` : ''}
-        </Text>
-        <TextInput
-          style={styles.countInput}
-          placeholder="Nb masse"
-          placeholderTextColor="#64748B"
-          keyboardType="numeric"
-          value={bulkCount}
-          onChangeText={setBulkCount}
-        />
-      </View>
+      </ScrollView>
 
       <ScrollView contentContainerStyle={styles.container}>
+        {/* ===================== ONGLET COMPTES ===================== */}
         {activeTab === 'accounts' && (
           <View style={{ gap: 16 }}>
             <View style={styles.card}>
@@ -570,7 +753,11 @@ export default function AdminScreen() {
                   <Text style={styles.toggleText}>Vérifié</Text>
                 </TouchableOpacity>
               </View>
-              <TouchableOpacity style={styles.primaryBtn} onPress={handleCreateAccounts} disabled={busy}>
+              <TouchableOpacity
+                style={styles.primaryBtn}
+                onPress={handleCreateAccounts}
+                disabled={busy}
+              >
                 <Text style={styles.primaryBtnText}>Créer les comptes</Text>
               </TouchableOpacity>
             </View>
@@ -578,14 +765,9 @@ export default function AdminScreen() {
             <View style={styles.card}>
               <View style={styles.rowBetween}>
                 <Text style={styles.cardTitle}>Liste ({accounts.length})</Text>
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <TouchableOpacity onPress={selectAllVisible}>
-                    <Text style={styles.linkText}>Tout</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity onPress={clearSelection}>
-                    <Text style={styles.linkText}>Aucun</Text>
-                  </TouchableOpacity>
-                </View>
+                <TouchableOpacity onPress={() => loadAccounts()}>
+                  <Text style={styles.linkText}>Actualiser</Text>
+                </TouchableOpacity>
               </View>
 
               <View style={styles.row}>
@@ -605,255 +787,411 @@ export default function AdminScreen() {
               </View>
 
               <View style={{ marginTop: 10 }}>
-                {accounts.map((acc) => {
-                  const checked = Boolean(selectedAdminIds[acc.id]);
-                  return (
-                    <TouchableOpacity
-                      key={acc.id}
-                      style={[styles.accountRow, checked && styles.accountRowActive]}
-                      onPress={() => toggleAdminSelection(acc.id)}
-                    >
-                      <Ionicons
-                        name={checked ? 'checkbox' : 'square-outline'}
-                        size={20}
-                        color={checked ? '#3B82F6' : '#64748B'}
-                      />
-                      <View style={{ flex: 1, marginLeft: 10 }}>
-                        <Text style={styles.accountName}>
-                          {acc.full_name} {acc.is_verified ? '✓' : ''}
-                        </Text>
-                        <Text style={styles.accountId} numberOfLines={1}>
-                          {acc.language} • {acc.id}
-                        </Text>
-                      </View>
-                    </TouchableOpacity>
-                  );
-                })}
+                {accounts.map((acc) => (
+                  <View key={acc.id} style={styles.accountRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.accountName}>
+                        {acc.full_name} {acc.is_verified ? '✓' : ''}
+                      </Text>
+                      <Text style={styles.accountId} numberOfLines={1}>
+                        {acc.language} • {acc.id}
+                      </Text>
+                    </View>
+                  </View>
+                ))}
               </View>
             </View>
           </View>
         )}
 
+        {/* ===================== ONGLET PROFILS ===================== */}
         {activeTab === 'profiles' && (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Actions sur un profil</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="profile_id cible"
-              placeholderTextColor="#64748B"
-              value={targetProfileId}
-              onChangeText={setTargetProfileId}
-              autoCapitalize="none"
-            />
 
-            <View style={styles.starsRow}>
-              {[1, 2, 3, 4, 5].map((n) => (
-                <TouchableOpacity key={n} onPress={() => setStarValue(n)} style={styles.starBtn}>
-                  <Ionicons
-                    name={n <= starValue ? 'star' : 'star-outline'}
-                    size={26}
-                    color={n <= starValue ? '#FBBF24' : '#64748B'}
-                  />
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 8, marginBottom: 12 }}
+            >
+              {(
+                [
+                  { key: 'star', label: 'Attribuer des étoiles' },
+                  { key: 'comment', label: 'Commenter' },
+                  { key: 'reply', label: 'Répondre' },
+                ] as { key: ProfileSubAction; label: string }[]
+              ).map((a) => (
+                <TouchableOpacity
+                  key={a.key}
+                  style={[styles.subTabBtn, profileSubAction === a.key && styles.subTabBtnActive]}
+                  onPress={() => setProfileSubAction(a.key)}
+                >
+                  <Text
+                    style={[
+                      styles.subTabText,
+                      profileSubAction === a.key && styles.subTabTextActive,
+                    ]}
+                  >
+                    {a.label}
+                  </Text>
                 </TouchableOpacity>
               ))}
-            </View>
+            </ScrollView>
 
-            <TouchableOpacity style={styles.primaryBtn} onPress={handleBulkStar} disabled={busy}>
-              <Text style={styles.primaryBtnText}>Attribuer {starValue} étoile(s)</Text>
-            </TouchableOpacity>
-
-            <TextInput
-              style={[styles.input, { minHeight: 90, textAlignVertical: 'top', marginTop: 14 }]}
-              placeholder="Un commentaire ou une réponse par ligne"
-              placeholderTextColor="#64748B"
-              multiline
-              value={profileContentsText}
-              onChangeText={setProfileContentsText}
-            />
-
-            <TouchableOpacity
-              style={styles.secondaryFullBtn}
-              onPress={handleBulkCommentProfile}
-              disabled={busy}
-            >
-              <Text style={styles.primaryBtnText}>Commenter le profil</Text>
-            </TouchableOpacity>
-
-            <TextInput
-              style={[styles.input, { marginTop: 14 }]}
-              placeholder="comment_id cible (pour répondre)"
-              placeholderTextColor="#64748B"
-              value={targetCommentId}
-              onChangeText={setTargetCommentId}
-              autoCapitalize="none"
-            />
-
-            <TouchableOpacity
-              style={styles.secondaryFullBtn}
-              onPress={handleBulkReplyProfile}
-              disabled={busy}
-            >
-              <Text style={styles.primaryBtnText}>Répondre au commentaire</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-
-        {activeTab === 'announcements' && (
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>Actions sur une annonce</Text>
             <TextInput
               style={styles.input}
-              placeholder="announcement_id cible"
+              placeholder={
+                profileSubAction === 'reply' ? 'comment_id cible' : 'user_id (profile_id) cible'
+              }
               placeholderTextColor="#64748B"
-              value={targetAnnouncementId}
-              onChangeText={setTargetAnnouncementId}
+              value={profileTargetId}
+              onChangeText={setProfileTargetId}
               autoCapitalize="none"
             />
+
+            {profileSubAction === 'star' ? (
+              <View style={styles.starsRow}>
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <TouchableOpacity
+                    key={n}
+                    onPress={() => setProfileStarValue(n)}
+                    style={styles.starBtn}
+                  >
+                    <Ionicons
+                      name={n <= profileStarValue ? 'star' : 'star-outline'}
+                      size={28}
+                      color={n <= profileStarValue ? '#FBBF24' : '#64748B'}
+                    />
+                  </TouchableOpacity>
+                ))}
+              </View>
+            ) : (
+              <TextInput
+                style={[styles.input, { minHeight: 90, textAlignVertical: 'top' }]}
+                placeholder={
+                  profileMode === 'auto'
+                    ? 'Textes séparés par des points-virgules (;)'
+                    : 'Écrire le commentaire ou la réponse...'
+                }
+                placeholderTextColor="#64748B"
+                multiline
+                value={profileContentText}
+                onChangeText={setProfileContentText}
+              />
+            )}
+
+            {renderAdminSelector('profile')}
 
             <TouchableOpacity
               style={styles.primaryBtn}
-              onPress={handleBulkLikeAnnouncement}
+              onPress={handleExecuteProfileAction}
               disabled={busy}
             >
-              <Text style={styles.primaryBtnText}>Liker l’annonce</Text>
-            </TouchableOpacity>
-
-            <TextInput
-              style={[styles.input, { minHeight: 90, textAlignVertical: 'top', marginTop: 14 }]}
-              placeholder="Un commentaire ou une réponse par ligne"
-              placeholderTextColor="#64748B"
-              multiline
-              value={annContentsText}
-              onChangeText={setAnnContentsText}
-            />
-
-            <TouchableOpacity
-              style={styles.secondaryFullBtn}
-              onPress={handleBulkCommentAnnouncement}
-              disabled={busy}
-            >
-              <Text style={styles.primaryBtnText}>Commenter l’annonce</Text>
-            </TouchableOpacity>
-
-            <TextInput
-              style={[styles.input, { marginTop: 14 }]}
-              placeholder="comment_id d’annonce cible (pour répondre)"
-              placeholderTextColor="#64748B"
-              value={targetAnnCommentId}
-              onChangeText={setTargetAnnCommentId}
-              autoCapitalize="none"
-            />
-
-            <TouchableOpacity
-              style={styles.secondaryFullBtn}
-              onPress={handleBulkReplyAnnouncement}
-              disabled={busy}
-            >
-              <Text style={styles.primaryBtnText}>Répondre au commentaire d’annonce</Text>
+              {busy ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text style={styles.primaryBtnText}>
+                  {profileSubAction === 'star'
+                    ? `Attribuer ${profileStarValue} étoile(s)`
+                    : profileSubAction === 'comment'
+                    ? 'Publier les commentaires'
+                    : 'Publier les réponses'}
+                </Text>
+              )}
             </TouchableOpacity>
           </View>
         )}
 
-        {activeTab === 'pending' && (
-          <View style={{ gap: 16 }}>
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>Créer une annonce provisoire</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="profile_id de l’utilisateur"
-                placeholderTextColor="#64748B"
-                value={pendingProfileId}
-                onChangeText={setPendingProfileId}
-                autoCapitalize="none"
-              />
-              <TextInput
-                style={styles.input}
-                placeholder="Titre de l’annonce"
-                placeholderTextColor="#64748B"
-                value={pendingTitle}
-                onChangeText={setPendingTitle}
-              />
+        {/* ===================== ONGLET ANNONCES ===================== */}
+        {activeTab === 'announcements' && (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Actions sur une annonce</Text>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 8, marginBottom: 12 }}
+            >
+              {(
+                [
+                  { key: 'like', label: 'Liker' },
+                  { key: 'comment', label: 'Commenter' },
+                  { key: 'reply', label: 'Répondre' },
+                ] as { key: AnnouncementSubAction; label: string }[]
+              ).map((a) => (
+                <TouchableOpacity
+                  key={a.key}
+                  style={[styles.subTabBtn, annSubAction === a.key && styles.subTabBtnActive]}
+                  onPress={() => setAnnSubAction(a.key)}
+                >
+                  <Text
+                    style={[styles.subTabText, annSubAction === a.key && styles.subTabTextActive]}
+                  >
+                    {a.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+
+            <TextInput
+              style={styles.input}
+              placeholder={
+                annSubAction === 'reply' ? 'comment_id cible' : 'announcement_id cible'
+              }
+              placeholderTextColor="#64748B"
+              value={annTargetId}
+              onChangeText={setAnnTargetId}
+              autoCapitalize="none"
+            />
+
+            {annSubAction !== 'like' && (
               <TextInput
                 style={[styles.input, { minHeight: 90, textAlignVertical: 'top' }]}
-                placeholder="Contenu de l’annonce"
+                placeholder={
+                  annMode === 'auto'
+                    ? 'Textes séparés par des points-virgules (;)'
+                    : 'Écrire le commentaire ou la réponse...'
+                }
                 placeholderTextColor="#64748B"
                 multiline
-                value={pendingContent}
-                onChangeText={setPendingContent}
+                value={annContentText}
+                onChangeText={setAnnContentText}
               />
-              <TextInput
-                style={styles.input}
-                placeholder="URLs images (séparées par virgule ou retour à la ligne)"
-                placeholderTextColor="#64748B"
-                value={pendingImagesText}
-                onChangeText={setPendingImagesText}
-                autoCapitalize="none"
-              />
-              <TextInput
-                style={styles.input}
-                placeholder="URLs vidéos (séparées par virgule ou retour à la ligne)"
-                placeholderTextColor="#64748B"
-                value={pendingVideosText}
-                onChangeText={setPendingVideosText}
-                autoCapitalize="none"
-              />
-              <TextInput
-                style={styles.input}
-                placeholder="Lien externe (optionnel)"
-                placeholderTextColor="#64748B"
-                value={pendingLinkUrl}
-                onChangeText={setPendingLinkUrl}
-                autoCapitalize="none"
-              />
-              <TextInput
-                style={styles.input}
-                placeholder="Titre du lien (optionnel)"
-                placeholderTextColor="#64748B"
-                value={pendingLinkTitle}
-                onChangeText={setPendingLinkTitle}
-              />
+            )}
 
-              <TouchableOpacity style={styles.primaryBtn} onPress={handleCreatePending} disabled={busy}>
-                <Text style={styles.primaryBtnText}>Ajouter en provisoire</Text>
+            {renderAdminSelector('announcement')}
+
+            <TouchableOpacity
+              style={styles.primaryBtn}
+              onPress={handleExecuteAnnouncementAction}
+              disabled={busy}
+            >
+              {busy ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text style={styles.primaryBtnText}>
+                  {annSubAction === 'like'
+                    ? 'Liker l’annonce'
+                    : annSubAction === 'comment'
+                    ? 'Publier les commentaires'
+                    : 'Publier les réponses'}
+                </Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {/* ===================== ONGLET PENDING ===================== */}
+        {activeTab === 'pending' && (
+          <View style={styles.card}>
+            <View style={styles.rowBetween}>
+              <Text style={styles.cardTitle}>Annonces provisoires ({pendingList.length})</Text>
+              <TouchableOpacity onPress={() => loadPending()}>
+                <Text style={styles.linkText}>Actualiser</Text>
               </TouchableOpacity>
             </View>
 
+            {pendingList.length === 0 ? (
+              <Text style={styles.emptyText}>Aucune annonce provisoire en attente.</Text>
+            ) : (
+              pendingList.map((item) => (
+                <View key={item.id} style={styles.pendingItem}>
+                  <Text style={styles.pendingTitle}>{item.title}</Text>
+                  <Text style={styles.pendingMeta}>profile_id : {item.profile_id}</Text>
+                  <Text style={styles.pendingBody}>{item.content}</Text>
+                  <View style={styles.row}>
+                    <TouchableOpacity
+                      style={[styles.primaryBtn, { flex: 1, backgroundColor: '#10B981' }]}
+                      onPress={() => handleApprovePending(item.id)}
+                      disabled={busy}
+                    >
+                      <Text style={styles.primaryBtnText}>Valider & Publier</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.secondaryBtn, { backgroundColor: '#EF4444' }]}
+                      onPress={() => handleDeletePending(item.id)}
+                      disabled={busy}
+                    >
+                      <Ionicons name="trash-outline" size={18} color="#FFFFFF" />
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ))
+            )}
+          </View>
+        )}
+
+        {/* ===================== ONGLET RECHERCHE ID ===================== */}
+        {activeTab === 'search' && (
+          <View style={{ gap: 16 }}>
             <View style={styles.card}>
-              <View style={styles.rowBetween}>
-                <Text style={styles.cardTitle}>En attente ({pendingList.length})</Text>
-                <TouchableOpacity onPress={() => loadPending()}>
-                  <Text style={styles.linkText}>Actualiser</Text>
+              <Text style={styles.cardTitle}>Trouver un ID</Text>
+              <View style={[styles.row, { marginBottom: 10 }]}>
+                <TouchableOpacity
+                  style={[styles.modeBtn, searchMode === 'profiles' && styles.modeBtnActive]}
+                  onPress={() => {
+                    setSearchMode('profiles');
+                    setSelectedAnnInfo(null);
+                    setInspectedComments([]);
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.modeBtnText,
+                      searchMode === 'profiles' && styles.modeBtnTextActive,
+                    ]}
+                  >
+                    Profils
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.modeBtn, searchMode === 'announcements' && styles.modeBtnActive]}
+                  onPress={() => {
+                    setSearchMode('announcements');
+                    setSelectedProfileInfo(null);
+                    setInspectedComments([]);
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.modeBtnText,
+                      searchMode === 'announcements' && styles.modeBtnTextActive,
+                    ]}
+                  >
+                    Annonces
+                  </Text>
                 </TouchableOpacity>
               </View>
 
-              {pendingList.length === 0 ? (
-                <Text style={styles.emptyText}>Aucune annonce provisoire.</Text>
-              ) : (
-                pendingList.map((item) => (
-                  <View key={item.id} style={styles.pendingItem}>
-                    <Text style={styles.pendingTitle}>{item.title}</Text>
-                    <Text style={styles.pendingMeta}>profile_id : {item.profile_id}</Text>
-                    <Text style={styles.pendingBody}>{item.content}</Text>
-                    <View style={styles.row}>
+              <View style={styles.row}>
+                <TextInput
+                  style={[styles.input, { flex: 1, marginBottom: 0 }]}
+                  placeholder={
+                    searchMode === 'profiles'
+                      ? 'Rechercher par nom complet...'
+                      : 'Rechercher par titre...'
+                  }
+                  placeholderTextColor="#64748B"
+                  value={searchQuery}
+                  onChangeText={setSearchQuery}
+                />
+                <TouchableOpacity style={styles.secondaryBtn} onPress={handleRunIdSearch}>
+                  <Ionicons name="search" size={18} color="#FFFFFF" />
+                </TouchableOpacity>
+              </View>
+
+              <View style={{ marginTop: 12 }}>
+                {searchMode === 'profiles'
+                  ? profileResults.map((p) => (
                       <TouchableOpacity
-                        style={[styles.primaryBtn, { flex: 1, backgroundColor: '#10B981' }]}
-                        onPress={() => handleApprovePending(item.id)}
-                        disabled={busy}
+                        key={p.id}
+                        style={[
+                          styles.accountRow,
+                          selectedProfileInfo?.id === p.id && styles.accountRowActive,
+                        ]}
+                        onPress={() => handleInspectProfile(p)}
                       >
-                        <Text style={styles.primaryBtnText}>Valider & Publier</Text>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.accountName}>
+                            {p.full_name} {p.is_verified ? '✓' : ''}
+                          </Text>
+                          <Text style={styles.accountId} numberOfLines={1}>
+                            {p.id}
+                          </Text>
+                        </View>
+                        <TouchableOpacity onPress={() => copyId('profile_id', p.id)}>
+                          <Ionicons name="copy-outline" size={18} color="#93C5FD" />
+                        </TouchableOpacity>
                       </TouchableOpacity>
+                    ))
+                  : announcementResults.map((a) => (
                       <TouchableOpacity
-                        style={[styles.secondaryBtn, { backgroundColor: '#EF4444' }]}
-                        onPress={() => handleDeletePending(item.id)}
-                        disabled={busy}
+                        key={a.id}
+                        style={[
+                          styles.accountRow,
+                          selectedAnnInfo?.id === a.id && styles.accountRowActive,
+                        ]}
+                        onPress={() => handleInspectAnnouncement(a)}
                       >
-                        <Ionicons name="trash-outline" size={18} color="#FFFFFF" />
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.accountName}>{a.title}</Text>
+                          <Text style={styles.accountId} numberOfLines={1}>
+                            {a.id}
+                          </Text>
+                        </View>
+                        <TouchableOpacity onPress={() => copyId('announcement_id', a.id)}>
+                          <Ionicons name="copy-outline" size={18} color="#93C5FD" />
+                        </TouchableOpacity>
                       </TouchableOpacity>
-                    </View>
-                  </View>
-                ))
-              )}
+                    ))}
+              </View>
             </View>
+
+            {(selectedProfileInfo || selectedAnnInfo) && (
+              <View style={styles.card}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.cardTitle} numberOfLines={1}>
+                    {selectedProfileInfo
+                      ? selectedProfileInfo.full_name
+                      : selectedAnnInfo?.title}
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() =>
+                      copyId(
+                        selectedProfileInfo ? 'profile_id' : 'announcement_id',
+                        selectedProfileInfo ? selectedProfileInfo.id : selectedAnnInfo!.id
+                      )
+                    }
+                  >
+                    <Text style={styles.linkText}>Copier ID</Text>
+                  </TouchableOpacity>
+                </View>
+
+                <Text style={styles.pendingMeta}>
+                  ID : {selectedProfileInfo ? selectedProfileInfo.id : selectedAnnInfo?.id}
+                </Text>
+
+                {loadingComments ? (
+                  <ActivityIndicator color="#3B82F6" style={{ marginTop: 14 }} />
+                ) : inspectedComments.length === 0 ? (
+                  <Text style={styles.emptyText}>Aucun commentaire trouvé.</Text>
+                ) : (
+                  <View style={{ marginTop: 12, gap: 10 }}>
+                    {inspectedComments.map((c) => (
+                      <View key={c.id} style={styles.commentBox}>
+                        <View style={styles.rowBetween}>
+                          <Text style={styles.commentIdText} numberOfLines={1}>
+                            comment_id : {c.id}
+                          </Text>
+                          <TouchableOpacity onPress={() => copyId('comment_id', c.id)}>
+                            <Ionicons name="copy-outline" size={16} color="#93C5FD" />
+                          </TouchableOpacity>
+                        </View>
+                        <Text style={styles.commentBody}>{c.content}</Text>
+
+                        {c.replies.length > 0 && (
+                          <View style={{ marginTop: 8, paddingLeft: 10, gap: 6 }}>
+                            {c.replies.map((r) => (
+                              <View key={r.id} style={styles.replyBox}>
+                                <View style={styles.rowBetween}>
+                                  <Text style={styles.commentIdText} numberOfLines={1}>
+                                    reply_id : {r.id}
+                                  </Text>
+                                  <TouchableOpacity onPress={() => copyId('reply_id', r.id)}>
+                                    <Ionicons name="copy-outline" size={14} color="#93C5FD" />
+                                  </TouchableOpacity>
+                                </View>
+                                <Text style={styles.commentBody}>{r.content}</Text>
+                              </View>
+                            ))}
+                          </View>
+                        )}
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </View>
+            )}
           </View>
         )}
       </ScrollView>
@@ -890,45 +1228,41 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   authTitle: { color: '#FFFFFF', fontSize: 20, fontWeight: '800' },
+  tabsScroll: {
+    maxHeight: 54,
+    backgroundColor: '#0A1437',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(148,163,184,0.12)',
+  },
   tabsRow: {
-    flexDirection: 'row',
     paddingHorizontal: 12,
     paddingVertical: 10,
-    gap: 6,
-    backgroundColor: '#0A1437',
+    gap: 8,
+    alignItems: 'center',
   },
   tabBtn: {
-    flex: 1,
+    paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 10,
-    alignItems: 'center',
     backgroundColor: 'rgba(255,255,255,0.06)',
   },
   tabBtnActive: { backgroundColor: '#3B82F6' },
   tabBtnText: { color: '#94A3B8', fontSize: 12, fontWeight: '700' },
   tabBtnTextActive: { color: '#FFFFFF' },
-  selectionBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
+  subTabBtn: {
+    paddingHorizontal: 12,
     paddingVertical: 8,
-    backgroundColor: '#0D1B4B',
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(59,130,246,0.25)',
-  },
-  selectionText: { color: '#93C5FD', fontSize: 12, fontWeight: '700' },
-  countInput: {
-    width: 90,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
     borderRadius: 8,
     backgroundColor: '#070E26',
-    color: '#FFFFFF',
-    fontSize: 12,
     borderWidth: 1,
-    borderColor: 'rgba(148,163,184,0.25)',
+    borderColor: 'rgba(148,163,184,0.2)',
   },
+  subTabBtnActive: {
+    backgroundColor: 'rgba(59,130,246,0.25)',
+    borderColor: '#3B82F6',
+  },
+  subTabText: { color: '#94A3B8', fontSize: 12, fontWeight: '700' },
+  subTabTextActive: { color: '#FFFFFF' },
   container: { padding: 16, paddingBottom: 40 },
   card: {
     backgroundColor: '#0D1B4B',
@@ -938,6 +1272,49 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(59,130,246,0.25)',
   },
   cardTitle: { color: '#FFFFFF', fontSize: 16, fontWeight: '800', marginBottom: 10 },
+  subLabel: { color: '#CBD5E1', fontSize: 13, fontWeight: '700', marginBottom: 8 },
+  selectorBox: {
+    marginTop: 8,
+    marginBottom: 10,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: 'rgba(7,14,38,0.55)',
+    borderWidth: 1,
+    borderColor: 'rgba(59,130,246,0.2)',
+  },
+  modeBtn: {
+    flex: 1,
+    paddingVertical: 9,
+    borderRadius: 10,
+    alignItems: 'center',
+    backgroundColor: '#070E26',
+    borderWidth: 1,
+    borderColor: 'rgba(148,163,184,0.2)',
+  },
+  modeBtnActive: {
+    backgroundColor: '#3B82F6',
+    borderColor: '#3B82F6',
+  },
+  modeBtnText: { color: '#94A3B8', fontSize: 13, fontWeight: '700' },
+  modeBtnTextActive: { color: '#FFFFFF' },
+  selectedChipsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 8,
+  },
+  selectedChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(59,130,246,0.22)',
+    borderWidth: 1,
+    borderColor: '#3B82F6',
+  },
+  selectedChipText: { color: '#FFFFFF', fontSize: 12, fontWeight: '600' },
   input: {
     width: '100%',
     backgroundColor: '#070E26',
@@ -951,7 +1328,12 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
+  rowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
   toggleBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -966,17 +1348,6 @@ const styles = StyleSheet.create({
   primaryBtn: {
     width: '100%',
     backgroundColor: '#3B82F6',
-    borderRadius: 12,
-    paddingVertical: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 6,
-  },
-  secondaryFullBtn: {
-    width: '100%',
-    backgroundColor: 'rgba(59,130,246,0.35)',
-    borderWidth: 1,
-    borderColor: '#3B82F6',
     borderRadius: 12,
     paddingVertical: 12,
     alignItems: 'center',
@@ -1008,6 +1379,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(59,130,246,0.16)',
   },
   accountName: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
+  accountNameInline: { color: '#FFFFFF', fontSize: 13, fontWeight: '600', marginLeft: 8 },
   accountId: { color: '#64748B', fontSize: 11, marginTop: 2 },
   starsRow: { flexDirection: 'row', justifyContent: 'center', gap: 10, marginVertical: 10 },
   starBtn: { padding: 4 },
@@ -1023,5 +1395,21 @@ const styles = StyleSheet.create({
   pendingTitle: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
   pendingMeta: { color: '#FBBF24', fontSize: 11, fontWeight: '600' },
   pendingBody: { color: '#E2E8F0', fontSize: 13, lineHeight: 19 },
+  commentBox: {
+    padding: 10,
+    borderRadius: 10,
+    backgroundColor: 'rgba(7,14,38,0.75)',
+    borderWidth: 1,
+    borderColor: 'rgba(148,163,184,0.2)',
+  },
+  replyBox: {
+    padding: 8,
+    borderRadius: 8,
+    backgroundColor: 'rgba(13,27,75,0.8)',
+    borderLeftWidth: 2,
+    borderLeftColor: '#3B82F6',
+  },
+  commentIdText: { color: '#93C5FD', fontSize: 11, fontWeight: '700', flex: 1, marginRight: 8 },
+  commentBody: { color: '#E2E8F0', fontSize: 13, lineHeight: 18 },
   emptyText: { color: '#94A3B8', fontSize: 13, textAlign: 'center', paddingVertical: 18 },
 });
