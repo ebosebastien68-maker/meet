@@ -67,11 +67,6 @@ function SectionTitle({ eyebrow, title, description }: {
 
 export default function MEETPresentation() {
   const router = useRouter();
-  // Dimensions réelles de l’image : aucune bande vide, aucune coupe
-  const source = Image.resolveAssetSource?.(PLATFORM_IMAGE);
-  const imageWidth = source?.width || 674;
-  const imageHeight = source?.height || 1364;
-
   return (
     <SafeAreaView style={styles.safeArea}>
       <Stack.Screen options={{ headerShown: false }} />
@@ -114,12 +109,15 @@ export default function MEETPresentation() {
           </View>
         </View>
 
-        <Image
-          source={PLATFORM_IMAGE}
-          style={[styles.fullImage, { aspectRatio: imageWidth / imageHeight }]}
-          resizeMode="contain"
-          accessibilityLabel="Image complète de la plateforme MEET"
-        />
+        {/* Le cadre suit le dessin : les marges blanches du fichier sont rognées */}
+        <View style={styles.imageCrop}>
+          <Image
+            source={PLATFORM_IMAGE}
+            style={styles.croppedImage}
+            resizeMode="stretch"
+            accessibilityLabel="MEET, là où les objectifs se rencontrent : affaires, amour, amitié"
+          />
+        </View>
 
         <View style={styles.introPanel}>
           <Text style={styles.introQuote}>« Ce que tu recherches, quelqu'un d'autre peut peut-être l'apporter. Et ce que tu peux offrir, quelqu'un quelque part en a peut-être besoin. »</Text>
@@ -251,7 +249,9 @@ const styles = StyleSheet.create({
   headerLogo: { width: 32, height: 32, borderRadius: 16 },
   headerName: { color: COLORS.navy, fontSize: 16, fontWeight: '900', letterSpacing: 1.5 },
   heroLogo: { width: 72, height: 72, borderRadius: 36, borderWidth: 2, borderColor: '#C9B5FF', marginBottom: 10 },
-  fullImage: { width: '100%', height: undefined, marginTop: 14 },
+  imageCrop: { width: '100%', aspectRatio: 827 / 747, overflow: 'hidden', marginTop: 14, borderRadius: 18, backgroundColor: COLORS.white },
+  // Image carrée (988 × 988) décalée pour ne montrer que la zone du dessin
+  croppedImage: { position: 'absolute', width: '119.47%', height: '132.26%', left: '-9.67%', top: '-14.59%' },
   screen: { flex: 1 },
   content: { padding: 18, paddingTop: 6, paddingBottom: 36 },
   hero: {
