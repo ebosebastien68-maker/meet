@@ -33,14 +33,9 @@ import AuthModal, {
 const SESSION_STORAGE_KEY = '@new_relation_user_session';
 const SEARCH_DEBOUNCE_MS = 350;
 
-// Pagination & intervalle d'affichage des annonces au fil du scroll
 const PROFILES_PAGE_SIZE = 15;
 const ANNOUNCEMENTS_PAGE_SIZE = 10;
-const ANNOUNCEMENT_INTERVAL = 3; // 1 annonce tous les 3 profils
-
-// Mise en page adaptative des cartes
-const LIST_PADDING = 16;
-const CARD_GAP = 14;
+const ANNOUNCEMENT_INTERVAL = 3;
 
 interface PublicProfile {
   id: string;
@@ -56,6 +51,7 @@ interface PublicProfile {
   created_at: string;
   stars_avg: number;
   stars_count: number;
+  stars_sum: number;
   views_count: number;
   comments_count: number;
   my_star: number | null;
@@ -219,7 +215,7 @@ function StarRow({
           <Ionicons
             name={n <= value ? 'star' : 'star-outline'}
             size={size}
-            color={n <= value ? '#FBBF24' : '#64748B'}
+            color={n <= value ? '#FBBF24' : '#475569'}
           />
         );
         return onSelect ? (
@@ -258,9 +254,7 @@ function AnnouncementFullImage({
           setAspectRatio(width / height);
         }
       },
-      () => {
-        // Conserve le ratio par défaut si la taille ne peut pas être récupérée
-      }
+      () => {}
     );
     return () => {
       active = false;
@@ -280,6 +274,12 @@ function AnnouncementFullImage({
       />
     </TouchableOpacity>
   );
+}
+
+function formatTotalStars(value: number): string {
+  const n = Number(value ?? 0);
+  if (!Number.isFinite(n) || n <= 0) return '0';
+  return n.toLocaleString('fr-FR');
 }
 
 export default function IndexScreen() {
@@ -305,13 +305,11 @@ export default function IndexScreen() {
   const [expandedProfile, setExpandedProfile] = useState<PublicProfile | null>(null);
   const [zoomedImageUrl, setZoomedImageUrl] = useState<string | null>(null);
 
-  // Modale d'authentification
   const [authModalVisible, setAuthModalVisible] = useState<boolean>(false);
   const [authInitialMode, setAuthInitialMode] = useState<'login' | 'register'>('register');
   const [authInitialAccountType, setAuthInitialAccountType] = useState<AccountType>('public');
   const [pendingChatTarget, setPendingChatTarget] = useState<PublicProfile | null>(null);
 
-  // Modale interactions profil (étoiles & commentaires)
   const [interactionsTarget, setInteractionsTarget] = useState<PublicProfile | null>(null);
   const [interactionsTab, setInteractionsTab] = useState<'comments' | 'stars'>('comments');
   const [loadingInteractions, setLoadingInteractions] = useState<boolean>(false);
@@ -322,7 +320,6 @@ export default function IndexScreen() {
   const [submittingStar, setSubmittingStar] = useState<boolean>(false);
   const [replyTarget, setReplyTarget] = useState<ProfileCommentItem | null>(null);
 
-  // Modale interactions annonce (likes, commentaires & réponses)
   const [announcementTarget, setAnnouncementTarget] = useState<AnnouncementItem | null>(null);
   const [announcementTab, setAnnouncementTab] = useState<'comments' | 'likes'>('comments');
   const [loadingAnnouncementInteractions, setLoadingAnnouncementInteractions] = useState<boolean>(false);
@@ -341,6 +338,20 @@ export default function IndexScreen() {
   const loadingMoreRef = useRef<boolean>(false);
   const profilesOffsetRef = useRef<number>(0);
   const announcementsOffsetRef = useRef<number>(0);
+  const hasDataRef = useRef<boolean>(false);
+  const openAnnouncementIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    hasDataRef.current = profiles.length > 0 || announcements.length > 0;
+  }, [profiles.length, announcements.length]);
+
+  const notifyAlert = useCallback((title: string, message: string) => {
+    if (Platform.OS === 'web') {
+      window.alert(message);
+    } else {
+      Alert.alert(title, message);
+    }
+  }, []);
 
   const fetchUnreadCount = useCallback(async (token?: string | null) => {
     if (!token) {
@@ -360,9 +371,7 @@ export default function IndexScreen() {
       if (res.ok) {
         setUnreadCount(Number(json.unread_count ?? 0));
       }
-    } catch {
-      // Ignorer
-    }
+    } catch {}
   }, []);
 
   const syncSessionFromStorage = useCallback(async (): Promise<AuthSession | null> => {
@@ -386,9 +395,7 @@ export default function IndexScreen() {
     setSession(newSession);
     try {
       await AsyncStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(newSession));
-    } catch {
-      // Ignorer
-    }
+    } catch {}
   };
 
   const callProfilesApi = useCallback(async (body: Record<string, any>, token?: string | null) => {
@@ -421,7 +428,7 @@ export default function IndexScreen() {
         setRefreshing(true);
       } else if (isSearch) {
         setSearching(true);
-      } else if (profiles.length === 0 && announcements.length === 0) {
+      } else if (!hasDataRef.current) {
         setLoading(true);
       } else {
         setSearching(true);
@@ -463,7 +470,15 @@ export default function IndexScreen() {
 
         if (seq !== requestSeqRef.current) return;
 
-        const newProfiles: PublicProfile[] = profilesRes.json.profiles || [];
+        const newProfiles: PublicProfile[] = (profilesRes.json.profiles || []).map((p: any) => ({
+          ...p,
+          stars_avg: Number(p.stars_avg ?? 0),
+          stars_count: Number(p.stars_count ?? 0),
+          stars_sum: Number(p.stars_sum ?? 0),
+          views_count: Number(p.views_count ?? 0),
+          comments_count: Number(p.comments_count ?? 0),
+        }));
+
         const newAnnouncements: AnnouncementItem[] = announcementsRes.ok
           ? announcementsRes.json.announcements || []
           : [];
@@ -497,15 +512,7 @@ export default function IndexScreen() {
         }
       }
     },
-    [
-      selectedCategory,
-      searchQuery,
-      session?.access_token,
-      fetchUnreadCount,
-      callProfilesApi,
-      profiles.length,
-      announcements.length,
-    ]
+    [selectedCategory, searchQuery, session?.access_token, fetchUnreadCount, callProfilesApi]
   );
 
   const loadMoreFeed = useCallback(async () => {
@@ -551,7 +558,14 @@ export default function IndexScreen() {
       const [profilesRes, announcementsRes] = await Promise.all(tasks);
 
       if (profilesRes?.ok) {
-        const incoming: PublicProfile[] = profilesRes.json.profiles || [];
+        const incoming: PublicProfile[] = (profilesRes.json.profiles || []).map((p: any) => ({
+          ...p,
+          stars_avg: Number(p.stars_avg ?? 0),
+          stars_count: Number(p.stars_count ?? 0),
+          stars_sum: Number(p.stars_sum ?? 0),
+          views_count: Number(p.views_count ?? 0),
+          comments_count: Number(p.comments_count ?? 0),
+        }));
         profilesOffsetRef.current += incoming.length;
         setHasMoreProfiles(incoming.length === PROFILES_PAGE_SIZE);
         if (incoming.length > 0) {
@@ -573,9 +587,7 @@ export default function IndexScreen() {
           });
         }
       }
-    } catch {
-      // Ignorer
-    } finally {
+    } catch {} finally {
       loadingMoreRef.current = false;
       setLoadingMore(false);
     }
@@ -597,9 +609,7 @@ export default function IndexScreen() {
       setUnreadCount(0);
       try {
         await AsyncStorage.removeItem(SESSION_STORAGE_KEY);
-      } catch {
-        // Ignorer
-      }
+      } catch {}
       loadFeed({ isRefresh: true, overrideToken: null });
     };
 
@@ -636,7 +646,6 @@ export default function IndexScreen() {
     return () => clearTimeout(timer);
   }, [searchQuery, selectedCategory]);
 
-  // Intercalage des annonces dans la liste des profils (1 annonce tous les ANNOUNCEMENT_INTERVAL profils)
   const feedEntries = useMemo<FeedEntry[]>(() => {
     const entries: FeedEntry[] = [];
     let annIdx = 0;
@@ -654,7 +663,6 @@ export default function IndexScreen() {
       }
     });
 
-    // S'il reste des annonces non encore intercalées quand la fin des profils est atteinte
     if (!searchQuery.trim() && !hasMoreProfiles && annIdx < announcements.length) {
       while (annIdx < announcements.length) {
         const ann = announcements[annIdx++];
@@ -700,7 +708,7 @@ export default function IndexScreen() {
 
     if (session?.access_token) {
       if (session.user.id === target.id) {
-        Alert.alert('Information', 'Vous ne pouvez pas démarrer une conversation avec vous-même.');
+        notifyAlert('Information', 'Vous ne pouvez pas démarrer une conversation avec vous-même.');
         return;
       }
       markSeen(target.id);
@@ -740,9 +748,7 @@ export default function IndexScreen() {
           window.alert(`Message copié :\n${shareMessage}`);
           return;
         }
-      } catch {
-        // Ignorer
-      }
+      } catch {}
       window.alert(shareMessage);
       return;
     }
@@ -752,9 +758,7 @@ export default function IndexScreen() {
         message: shareMessage,
         url: shareUrl,
       });
-    } catch {
-      // Ignorer
-    }
+    } catch {}
   };
 
   const handleReportProfile = (target: PublicProfile) => {
@@ -789,15 +793,14 @@ export default function IndexScreen() {
       }
 
       setReportTarget(null);
-      Alert.alert('Signalement', json.message || 'Profil signalé.');
+      notifyAlert('Signalement', json.message || 'Profil signalé.');
     } catch (err: any) {
-      Alert.alert('Erreur', err.message || 'Impossible de signaler ce profil.');
+      notifyAlert('Erreur', err.message || 'Impossible de signaler ce profil.');
     } finally {
       setReportLoading(false);
     }
   };
 
-  // ===== Système "vu" =====
   const itemLayoutsRef = useRef<Record<string, { y: number; h: number }>>({});
   const scrollMetricsRef = useRef<{ y: number; h: number }>({ y: 0, h: 0 });
   const seenIdsRef = useRef<Set<string>>(new Set());
@@ -889,11 +892,18 @@ export default function IndexScreen() {
         callProfilesApi({ action: 'get_stars', profile_id: profileId }),
         callProfilesApi({ action: 'list_comments', profile_id: profileId }),
       ]);
-      if (starsRes.ok) setStarsList(starsRes.json.stars || []);
+      if (starsRes.ok) {
+        setStarsList(starsRes.json.stars || []);
+        if (starsRes.json.summary) {
+          patchProfile(profileId, {
+            stars_avg: Number(starsRes.json.summary.stars_avg ?? 0),
+            stars_count: Number(starsRes.json.summary.stars_count ?? 0),
+            stars_sum: Number(starsRes.json.summary.stars_sum ?? 0),
+          });
+        }
+      }
       if (commentsRes.ok) setCommentsList(commentsRes.json.comments || []);
-    } catch {
-      // Ignorer
-    } finally {
+    } catch {} finally {
       setLoadingInteractions(false);
     }
   };
@@ -928,12 +938,13 @@ export default function IndexScreen() {
       patchProfile(interactionsTarget.id, {
         stars_avg: Number(json.summary?.stars_avg ?? 0),
         stars_count: Number(json.summary?.stars_count ?? 0),
+        stars_sum: Number(json.summary?.stars_sum ?? 0),
         my_star: stars,
       });
       markSeen(interactionsTarget.id);
       fetchInteractions(interactionsTarget.id);
     } catch (err: any) {
-      Alert.alert('Erreur', err.message || 'Impossible d’enregistrer la note.');
+      notifyAlert('Erreur', err.message || 'Impossible d’enregistrer la note.');
     } finally {
       setSubmittingStar(false);
     }
@@ -953,11 +964,12 @@ export default function IndexScreen() {
       patchProfile(interactionsTarget.id, {
         stars_avg: Number(json.summary?.stars_avg ?? 0),
         stars_count: Number(json.summary?.stars_count ?? 0),
+        stars_sum: Number(json.summary?.stars_sum ?? 0),
         my_star: null,
       });
       fetchInteractions(interactionsTarget.id);
     } catch (err: any) {
-      Alert.alert('Erreur', err.message || 'Impossible de retirer la note.');
+      notifyAlert('Erreur', err.message || 'Impossible de retirer la note.');
     } finally {
       setSubmittingStar(false);
     }
@@ -1006,7 +1018,7 @@ export default function IndexScreen() {
       }
       setCommentInput('');
     } catch (err: any) {
-      Alert.alert('Erreur', err.message || 'Impossible de publier le message.');
+      notifyAlert('Erreur', err.message || 'Impossible de publier le message.');
     } finally {
       setSubmittingComment(false);
     }
@@ -1025,9 +1037,7 @@ export default function IndexScreen() {
         bumpCommentsCount(interactionsTarget.id, -1);
         if (replyTarget?.id === commentId) setReplyTarget(null);
       }
-    } catch {
-      // Ignorer
-    }
+    } catch {}
   };
 
   const handleDeleteReply = async (commentId: string, replyId: string) => {
@@ -1047,17 +1057,7 @@ export default function IndexScreen() {
           )
         );
       }
-    } catch {
-      // Ignorer
-    }
-  };
-
-  // ===== Actions Annonces =====
-  const openAnnouncementIdRef = useRef<string | null>(null);
-
-  const notifyError = (message: string) => {
-    if (Platform.OS === 'web') window.alert(message);
-    else Alert.alert('Erreur', message);
+    } catch {}
   };
 
   const patchAnnouncement = (id: string, patch: Partial<AnnouncementItem>) => {
@@ -1085,9 +1085,9 @@ export default function IndexScreen() {
       if (openAnnouncementIdRef.current !== id) return;
       if (likesRes.ok) setAnnouncementLikesList(likesRes.json.likes || []);
       if (commentsRes.ok) setAnnouncementCommentsList(commentsRes.json.comments || []);
-      if (!likesRes.ok || !commentsRes.ok) notifyError('Chargement incomplet.');
+      if (!likesRes.ok || !commentsRes.ok) notifyAlert('Erreur', 'Chargement incomplet.');
     } catch {
-      if (openAnnouncementIdRef.current === id) notifyError('Chargement impossible.');
+      if (openAnnouncementIdRef.current === id) notifyAlert('Erreur', 'Chargement impossible.');
     } finally {
       if (openAnnouncementIdRef.current === id) setLoadingAnnouncementInteractions(false);
     }
@@ -1116,7 +1116,7 @@ export default function IndexScreen() {
         fetchAnnouncementInteractions(ann.id);
       }
     } catch (err: any) {
-      notifyError(err.message || 'Impossible de modifier le like.');
+      notifyAlert('Erreur', err.message || 'Impossible de modifier le like.');
     } finally {
       setLikingAnnouncementIds((prev) => ({ ...prev, [ann.id]: false }));
     }
@@ -1170,7 +1170,7 @@ export default function IndexScreen() {
       setAnnouncementReplyTarget(null);
       setAnnouncementCommentInput('');
     } catch (err: any) {
-      notifyError(err.message || 'Impossible de publier le message.');
+      notifyAlert('Erreur', err.message || 'Impossible de publier le message.');
     } finally {
       setSubmittingAnnouncementComment(false);
     }
@@ -1189,7 +1189,7 @@ export default function IndexScreen() {
       bumpAnnouncementComments(id, -1);
       if (announcementReplyTarget?.id === commentId) setAnnouncementReplyTarget(null);
     } catch (err: any) {
-      notifyError(err.message || 'Suppression impossible.');
+      notifyAlert('Erreur', err.message || 'Suppression impossible.');
     }
   };
 
@@ -1209,7 +1209,7 @@ export default function IndexScreen() {
         )
       );
     } catch (err: any) {
-      notifyError(err.message || 'Suppression impossible.');
+      notifyAlert('Erreur', err.message || 'Suppression impossible.');
     }
   };
 
@@ -1228,10 +1228,11 @@ export default function IndexScreen() {
     const showAvatarImage = Boolean(item.avatar_url && !failedAvatars[item.id]);
     const isNew = isRecentProfile(item.created_at);
     const accent = cat?.color ?? '#3B82F6';
+    const totalStars = Number(item.stars_sum ?? 0);
 
     return (
       <View
-        style={styles.item}
+        style={styles.profileCard}
         onLayout={(e) => {
           itemLayoutsRef.current[item.id] = {
             y: e.nativeEvent.layout.y,
@@ -1240,9 +1241,9 @@ export default function IndexScreen() {
           checkVisibleProfiles();
         }}
       >
-        <View style={styles.itemHeader}>
+        <View style={styles.cardHeaderRow}>
           <TouchableOpacity
-            style={[styles.itemAvatar, { borderColor: accent }]}
+            style={[styles.itemAvatar, { borderColor: totalStars > 0 ? '#D4AF37' : accent }]}
             activeOpacity={0.85}
             onPress={() => openExpandedProfile(item)}
           >
@@ -1271,7 +1272,7 @@ export default function IndexScreen() {
               {item.is_verified && (
                 <Ionicons
                   name="checkmark-circle"
-                  size={18}
+                  size={17}
                   color="#3B82F6"
                   style={styles.verifiedIcon}
                 />
@@ -1285,28 +1286,76 @@ export default function IndexScreen() {
 
             <View style={styles.itemMetaRow}>
               {cat && (
-                <>
-                  <Ionicons name={cat.icon} size={14} color={cat.color} />
+                <View style={[styles.inlineCatPill, { backgroundColor: `${cat.color}18` }]}>
+                  <Ionicons name={cat.icon} size={12} color={cat.color} />
                   <Text style={[styles.itemCategory, { color: cat.color }]}>{cat.label}</Text>
-                </>
+                </View>
               )}
-              {item.is_online && <Text style={styles.onlineLabelText}>• En ligne</Text>}
+              {item.is_online && (
+                <View style={styles.onlineBadge}>
+                  <View style={styles.onlineMiniDot} />
+                  <Text style={styles.onlineLabelText}>En ligne</Text>
+                </View>
+              )}
             </View>
           </View>
 
+          <View style={styles.headerUtilityIcons}>
+            <TouchableOpacity
+              style={styles.ghostBtn}
+              accessibilityLabel="Partager le profil"
+              onPress={() => handleShareProfile(item)}
+            >
+              <Ionicons name="share-social-outline" size={18} color="#94A3B8" />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.ghostBtn}
+              accessibilityLabel="Signaler"
+              onPress={() => handleReportProfile(item)}
+            >
+              <Ionicons name="flag-outline" size={17} color="#64748B" />
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        <View style={styles.starsShowcaseStrip}>
           <TouchableOpacity
-            style={styles.ghostBtn}
-            accessibilityLabel="Partager le profil"
-            onPress={() => handleShareProfile(item)}
+            style={styles.starsShowcaseLeft}
+            activeOpacity={0.8}
+            accessibilityLabel="Voir les étoiles reçues"
+            onPress={() => openInteractionsModal(item, 'stars')}
           >
-            <Ionicons name="share-social-outline" size={19} color="#93C5FD" />
+            <View style={styles.goldIconEmblem}>
+              <Ionicons name="star" size={16} color="#FDE68A" />
+            </View>
+            <View>
+              <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 5 }}>
+                <Text style={styles.starsShowcaseValue}>{formatTotalStars(totalStars)}</Text>
+                <Text style={styles.starsShowcaseUnit}>
+                  {totalStars > 1 ? 'étoiles' : 'étoile'}
+                </Text>
+              </View>
+              <Text style={styles.starsShowcaseSub}>
+                {item.stars_count > 0
+                  ? `${item.stars_count} avis · moy. ${Number(item.stars_avg).toFixed(1)}`
+                  : 'Soyez le premier à noter'}
+              </Text>
+            </View>
           </TouchableOpacity>
+
           <TouchableOpacity
-            style={styles.ghostBtn}
-            accessibilityLabel="Signaler"
-            onPress={() => handleReportProfile(item)}
+            style={styles.ratePillBtn}
+            activeOpacity={0.85}
+            onPress={() => openInteractionsModal(item, 'stars')}
           >
-            <Ionicons name="flag-outline" size={18} color="#94A3B8" />
+            <Ionicons
+              name={item.my_star ? 'star' : 'star-outline'}
+              size={14}
+              color="#FBBF24"
+            />
+            <Text style={styles.ratePillText}>
+              {item.my_star ? `Ma note : ${item.my_star}` : 'Noter'}
+            </Text>
           </TouchableOpacity>
         </View>
 
@@ -1320,44 +1369,32 @@ export default function IndexScreen() {
         </View>
 
         <View style={styles.itemFooter}>
-          <View style={styles.itemStats}>
-            <TouchableOpacity
-              style={styles.statBtn}
-              accessibilityLabel="Voir les notes"
-              onPress={() => openInteractionsModal(item, 'stars')}
-            >
-              <Ionicons name="star" size={19} color="#FBBF24" />
-              <Text style={styles.statText}>
-                {item.stars_count > 0 ? Number(item.stars_avg).toFixed(1) : '–'}
-              </Text>
-              <Text style={styles.statSubText}>({item.stars_count || 0})</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.statBtn}
-              accessibilityLabel="Commentaires"
-              onPress={() => openInteractionsModal(item, 'comments')}
-            >
-              <Ionicons name="chatbubble-outline" size={20} color="#94A3B8" />
-              <Text style={styles.statText}>{item.comments_count || 0}</Text>
-            </TouchableOpacity>
-          </View>
+          <TouchableOpacity
+            style={styles.commentStatPill}
+            accessibilityLabel="Commentaires"
+            onPress={() => openInteractionsModal(item, 'comments')}
+          >
+            <Ionicons name="chatbubble-outline" size={16} color="#94A3B8" />
+            <Text style={styles.statText}>
+              {item.comments_count || 0}
+            </Text>
+          </TouchableOpacity>
 
           <View style={styles.itemActions}>
             <TouchableOpacity
-              style={styles.ghostBtn}
+              style={styles.expandIconBtn}
               accessibilityLabel="Agrandir le profil"
               onPress={() => openExpandedProfile(item)}
             >
-              <Ionicons name="expand-outline" size={19} color="#CBD5E1" />
+              <Ionicons name="expand-outline" size={17} color="#CBD5E1" />
             </TouchableOpacity>
 
             <TouchableOpacity
               style={styles.itemMessageBtn}
-              activeOpacity={0.85}
+              activeOpacity={0.88}
               onPress={() => handleOpenChat(item)}
             >
-              <Ionicons name="chatbubble-ellipses" size={17} color="#FFFFFF" />
+              <Ionicons name="chatbubble-ellipses" size={16} color="#FFFFFF" />
               <Text style={styles.itemMessageText}>Message</Text>
             </TouchableOpacity>
           </View>
@@ -1374,7 +1411,7 @@ export default function IndexScreen() {
       <View style={styles.announcementCard}>
         <View style={styles.announcementHeader}>
           <View style={styles.announcementBadge}>
-            <Ionicons name="megaphone" size={13} color="#F59E0B" />
+            <Ionicons name="megaphone" size={12} color="#FBBF24" />
             <Text style={styles.announcementBadgeText}>Annonce</Text>
           </View>
           {ann.profile_full_name ? (
@@ -1456,21 +1493,21 @@ export default function IndexScreen() {
         <View style={styles.itemFooter}>
           <View style={styles.itemStats}>
             <TouchableOpacity
-              style={styles.statBtn}
+              style={styles.commentStatPill}
               accessibilityLabel="Liker l'annonce"
               onPress={() => handleToggleAnnouncementLike(ann)}
               disabled={Boolean(likingAnnouncementIds[ann.id])}
             >
               <Ionicons
                 name={ann.liked_by_me ? 'heart' : 'heart-outline'}
-                size={20}
+                size={18}
                 color={ann.liked_by_me ? '#EF4444' : '#94A3B8'}
               />
               <Text style={styles.statText}>{ann.likes_count || 0}</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={styles.statBtn}
+              style={styles.commentStatPill}
               accessibilityLabel="Voir les likes"
               onPress={() => openAnnouncementModal(ann, 'likes')}
             >
@@ -1478,11 +1515,11 @@ export default function IndexScreen() {
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={styles.statBtn}
+              style={styles.commentStatPill}
               accessibilityLabel="Commentaires de l'annonce"
               onPress={() => openAnnouncementModal(ann, 'comments')}
             >
-              <Ionicons name="chatbubble-outline" size={19} color="#94A3B8" />
+              <Ionicons name="chatbubble-outline" size={16} color="#94A3B8" />
               <Text style={styles.statText}>{ann.comments_count || 0}</Text>
             </TouchableOpacity>
           </View>
@@ -1506,7 +1543,7 @@ export default function IndexScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor="#070E26" />
+      <StatusBar barStyle="light-content" backgroundColor="#060C1F" />
 
       <View style={styles.header}>
         <View>
@@ -1521,7 +1558,7 @@ export default function IndexScreen() {
               accessibilityLabel="Amis et messages"
               onPress={() => router.push('/conversations')}
             >
-              <Ionicons name="people" size={20} color="#FFFFFF" />
+              <Ionicons name="people" size={19} color="#FFFFFF" />
               {unreadCount > 0 && (
                 <View style={styles.headerUnreadDot}>
                   <Text style={styles.headerUnreadText}>
@@ -1536,7 +1573,7 @@ export default function IndexScreen() {
               accessibilityLabel="Notifications"
               onPress={() => router.push('/notifications')}
             >
-              <Ionicons name="notifications" size={20} color="#FFFFFF" />
+              <Ionicons name="notifications" size={19} color="#FFFFFF" />
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -1559,7 +1596,7 @@ export default function IndexScreen() {
               accessibilityLabel="Déconnexion"
               onPress={handleLogout}
             >
-              <Ionicons name="log-out-outline" size={20} color="#FCA5A5" />
+              <Ionicons name="log-out-outline" size={19} color="#FCA5A5" />
             </TouchableOpacity>
           </View>
         ) : (
@@ -1580,10 +1617,9 @@ export default function IndexScreen() {
         )}
       </View>
 
-      {/* RECHERCHE RÉSEAU + FILTRES */}
       <View style={styles.filterBar}>
         <View style={styles.searchBar}>
-          <Ionicons name="search" size={18} color="#64748B" />
+          <Ionicons name="search" size={17} color="#64748B" />
           <TextInput
             style={styles.searchInput}
             placeholder="Rechercher par nom complet..."
@@ -1643,7 +1679,7 @@ export default function IndexScreen() {
               >
                 <Ionicons
                   name={cfg.icon}
-                  size={14}
+                  size={13}
                   color={active ? '#FFFFFF' : '#94A3B8'}
                   style={{ marginRight: 6 }}
                 />
@@ -1805,7 +1841,6 @@ export default function IndexScreen() {
         </ScrollView>
       )}
 
-      {/* MODALE ZOOM IMAGE ANNONCE */}
       <Modal
         visible={Boolean(zoomedImageUrl)}
         animationType="fade"
@@ -1830,7 +1865,6 @@ export default function IndexScreen() {
         </View>
       </Modal>
 
-      {/* MODALE PROFIL AGRANDI */}
       <Modal
         visible={Boolean(expandedProfile)}
         animationType="fade"
@@ -1899,7 +1933,7 @@ export default function IndexScreen() {
                 <View style={[styles.metaRow, { marginTop: 8 }]}>
                   {expandedCat && (
                     <View
-                      style={[styles.categoryBadge, { backgroundColor: expandedCat.bg, marginTop: 0 }]}
+                      style={[styles.categoryBadge, { backgroundColor: expandedCat.bg }]}
                     >
                       <Ionicons name={expandedCat.icon} size={14} color={expandedCat.color} />
                       <Text style={[styles.categoryText, { color: expandedCat.color, fontSize: 13 }]}>
@@ -1908,25 +1942,40 @@ export default function IndexScreen() {
                     </View>
                   )}
                   {expandedProfile?.is_online && (
-                    <Text style={styles.onlineLabelText}>En ligne</Text>
+                    <View style={styles.onlineBadge}>
+                      <View style={styles.onlineMiniDot} />
+                      <Text style={styles.onlineLabelText}>En ligne</Text>
+                    </View>
                   )}
                 </View>
 
                 {expandedProfile && (
                   <TouchableOpacity
-                    style={[styles.statBtn, { marginTop: 12 }]}
+                    style={styles.expandedStarsHero}
+                    activeOpacity={0.85}
                     onPress={() => openInteractionsModal(expandedProfile, 'stars')}
                   >
-                    <Ionicons name="star" size={18} color="#FBBF24" />
-                    <Text style={styles.statText}>
-                      {expandedProfile.stars_count > 0
-                        ? Number(expandedProfile.stars_avg).toFixed(1)
-                        : '–'}
-                    </Text>
-                    <Text style={styles.statSubText}>
-                      ({expandedProfile.stars_count || 0} avis) · {expandedProfile.comments_count || 0}{' '}
-                      commentaires
-                    </Text>
+                    <View style={styles.goldIconEmblemLarge}>
+                      <Ionicons name="star" size={22} color="#FDE68A" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
+                        <Text style={styles.expandedStarsValue}>
+                          {formatTotalStars(expandedProfile.stars_sum)}
+                        </Text>
+                        <Text style={styles.expandedStarsLabel}>
+                          {Number(expandedProfile.stars_sum ?? 0) > 1
+                            ? 'étoiles reçues'
+                            : 'étoile reçue'}
+                        </Text>
+                      </View>
+                      <Text style={styles.starsShowcaseSub}>
+                        {expandedProfile.stars_count > 0
+                          ? `${expandedProfile.stars_count} avis · moy. ${Number(expandedProfile.stars_avg).toFixed(1)} · ${expandedProfile.comments_count || 0} commentaires`
+                          : `Aucun avis · ${expandedProfile.comments_count || 0} commentaires`}
+                      </Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={18} color="#D4AF37" />
                   </TouchableOpacity>
                 )}
 
@@ -1957,7 +2006,6 @@ export default function IndexScreen() {
         </View>
       </Modal>
 
-      {/* MODALE ÉTOILES & COMMENTAIRES DU PROFIL */}
       <Modal
         visible={Boolean(interactionsTarget)}
         animationType="slide"
@@ -2003,7 +2051,7 @@ export default function IndexScreen() {
                     interactionsTab === 'stars' && styles.tabBtnTextActive,
                   ]}
                 >
-                  Étoiles ({interactionsTarget?.stars_count || 0})
+                  Étoiles ({formatTotalStars(interactionsTarget?.stars_sum ?? 0)})
                 </Text>
               </TouchableOpacity>
             </View>
@@ -2015,15 +2063,25 @@ export default function IndexScreen() {
             ) : interactionsTab === 'stars' ? (
               <ScrollView style={{ maxHeight: 400 }}>
                 <View style={styles.ratingSummaryBox}>
-                  <Text style={styles.ratingAvgText}>
-                    {(interactionsTarget?.stars_count || 0) > 0
-                      ? Number(interactionsTarget?.stars_avg).toFixed(1)
-                      : '–'}
-                  </Text>
-                  <View style={{ marginLeft: 14 }}>
-                    <StarRow value={Math.round(Number(interactionsTarget?.stars_avg || 0))} size={20} />
+                  <View style={styles.ratingTotalBadge}>
+                    <Ionicons name="star" size={22} color="#FDE68A" />
+                    <Text style={styles.ratingTotalText}>
+                      {formatTotalStars(interactionsTarget?.stars_sum ?? 0)}
+                    </Text>
+                  </View>
+                  <View style={{ flex: 1, marginLeft: 14 }}>
+                    <StarRow
+                      value={Math.round(Number(interactionsTarget?.stars_avg || 0))}
+                      size={18}
+                    />
                     <Text style={styles.ratingMetaText}>
-                      {interactionsTarget?.stars_count || 0} avis
+                      {Number(interactionsTarget?.stars_sum ?? 0) > 1
+                        ? 'étoiles reçues'
+                        : 'étoile reçue'}{' '}
+                      · {interactionsTarget?.stars_count || 0} avis
+                      {(interactionsTarget?.stars_count || 0) > 0
+                        ? ` (moy. ${Number(interactionsTarget?.stars_avg).toFixed(1)})`
+                        : ''}
                     </Text>
                   </View>
                 </View>
@@ -2233,7 +2291,6 @@ export default function IndexScreen() {
         </KeyboardAvoidingView>
       </Modal>
 
-      {/* MODALE LIKES & COMMENTAIRES D'ANNONCE */}
       <Modal
         visible={Boolean(announcementTarget)}
         animationType="slide"
@@ -2256,13 +2313,13 @@ export default function IndexScreen() {
 
             {announcementTarget && (
               <TouchableOpacity
-                style={[styles.statBtn, { marginBottom: 10 }]}
+                style={[styles.commentStatPill, { alignSelf: 'flex-start', marginBottom: 12 }]}
                 disabled={Boolean(likingAnnouncementIds[announcementTarget.id])}
                 onPress={() => handleToggleAnnouncementLike(announcementTarget)}
               >
                 <Ionicons
                   name={announcementTarget.liked_by_me ? 'heart' : 'heart-outline'}
-                  size={22}
+                  size={20}
                   color={announcementTarget.liked_by_me ? '#EF4444' : '#94A3B8'}
                 />
                 <Text style={styles.statText}>
@@ -2504,7 +2561,6 @@ export default function IndexScreen() {
         </KeyboardAvoidingView>
       </Modal>
 
-      {/* MODALE AUTH */}
       <AuthModal
         visible={authModalVisible}
         initialMode={authInitialMode}
@@ -2514,7 +2570,6 @@ export default function IndexScreen() {
         onLoginSuccess={handleAuthLoginSuccess}
       />
 
-      {/* MODALE CONFIRMATION SIGNALEMENT */}
       <Modal
         visible={Boolean(reportTarget)}
         animationType="fade"
@@ -2567,7 +2622,7 @@ export default function IndexScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#070E26',
+    backgroundColor: '#060C1F',
   },
   header: {
     flexDirection: 'row',
@@ -2575,33 +2630,35 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 18,
     paddingVertical: 14,
-    backgroundColor: '#0D1B4B',
+    backgroundColor: '#0A153A',
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(59, 130, 246, 0.25)',
+    borderBottomColor: 'rgba(212, 175, 55, 0.18)',
   },
   brandTitle: {
-    fontSize: 18,
-    fontWeight: '800',
+    fontSize: 20,
+    fontWeight: '900',
     color: '#FFFFFF',
-    letterSpacing: 0.8,
+    letterSpacing: 1.4,
   },
   brandSubtitle: {
-    fontSize: 12,
-    color: '#F59E0B',
-    fontWeight: '600',
-    marginTop: 2,
+    fontSize: 11,
+    color: '#D4AF37',
+    fontWeight: '700',
+    letterSpacing: 0.4,
+    marginTop: 1,
   },
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
   },
   loginBtn: {
-    paddingHorizontal: 12,
+    paddingHorizontal: 13,
     paddingVertical: 8,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: 'rgba(148, 163, 184, 0.35)',
+    borderColor: 'rgba(148, 163, 184, 0.3)',
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
   },
   loginBtnText: {
     color: '#E2E8F0',
@@ -2610,7 +2667,7 @@ const styles = StyleSheet.create({
   },
   registerBtn: {
     backgroundColor: '#3B82F6',
-    paddingHorizontal: 12,
+    paddingHorizontal: 13,
     paddingVertical: 8,
     borderRadius: 10,
   },
@@ -2623,9 +2680,9 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: 'rgba(59, 130, 246, 0.22)',
+    backgroundColor: 'rgba(59, 130, 246, 0.16)',
     borderWidth: 1,
-    borderColor: 'rgba(59, 130, 246, 0.45)',
+    borderColor: 'rgba(59, 130, 246, 0.35)',
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
@@ -2642,7 +2699,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 4,
     borderWidth: 1.5,
-    borderColor: '#0D1B4B',
+    borderColor: '#0A153A',
   },
   headerUnreadText: {
     color: '#FFFFFF',
@@ -2650,23 +2707,23 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   headerAvatarImg: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
   },
   logoutIconBtn: {
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: 'rgba(239, 68, 68, 0.14)',
+    backgroundColor: 'rgba(239, 68, 68, 0.12)',
     borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.35)',
+    borderColor: 'rgba(239, 68, 68, 0.3)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   filterBar: {
     paddingVertical: 12,
-    backgroundColor: '#0A1437',
+    backgroundColor: '#08102C',
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(255, 255, 255, 0.06)',
   },
@@ -2679,14 +2736,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    borderRadius: 999,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
+    borderColor: 'rgba(255, 255, 255, 0.09)',
   },
   filterChipActive: {
     backgroundColor: '#3B82F6',
-    borderColor: '#3B82F6',
+    borderColor: '#60A5FA',
   },
   searchBar: {
     flexDirection: 'row',
@@ -2694,11 +2751,11 @@ const styles = StyleSheet.create({
     gap: 8,
     marginHorizontal: 16,
     marginBottom: 10,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     borderRadius: 12,
-    backgroundColor: '#070E26',
+    backgroundColor: '#060C1F',
     borderWidth: 1,
-    borderColor: 'rgba(148, 163, 184, 0.25)',
+    borderColor: 'rgba(148, 163, 184, 0.2)',
   },
   searchInput: {
     flex: 1,
@@ -2714,32 +2771,756 @@ const styles = StyleSheet.create({
   filterChipTextActive: {
     color: '#FFFFFF',
   },
-  listContainer: {
-    padding: LIST_PADDING,
-    paddingBottom: 36,
+  gridContainer: {
+    paddingHorizontal: 14,
+    paddingTop: 14,
+    paddingBottom: 40,
+    gap: 14,
+  },
+  profileCard: {
+    width: '100%',
+    backgroundColor: '#0B163C',
+    borderRadius: 20,
+    padding: 18,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  cardHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  headerUtilityIcons: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  itemAvatar: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    borderWidth: 2,
+    backgroundColor: 'rgba(59, 130, 246, 0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 13,
+    position: 'relative',
+  },
+  avatarImage: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 28,
+  },
+  avatarText: {
+    color: '#FFFFFF',
+    fontSize: 18,
+    fontWeight: '800',
+  },
+  onlineDotCard: {
+    position: 'absolute',
+    bottom: 0,
+    right: 0,
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: '#10B981',
+    borderWidth: 2.5,
+    borderColor: '#0B163C',
+  },
+  identityBlock: {
+    flex: 1,
+    paddingRight: 6,
+  },
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+  },
+  itemName: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    letterSpacing: -0.3,
+    flexShrink: 1,
+  },
+  verifiedIcon: {
+    marginLeft: 5,
+  },
+  newBadge: {
+    marginLeft: 7,
+    backgroundColor: 'rgba(16, 185, 129, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(16, 185, 129, 0.6)',
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+  },
+  newBadgeText: {
+    color: '#6EE7B7',
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  itemMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 5,
+  },
+  inlineCatPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  itemCategory: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  onlineBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  onlineMiniDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#10B981',
+  },
+  onlineLabelText: {
+    color: '#34D399',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  ghostBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  starsShowcaseStrip: {
+    marginTop: 14,
+    paddingVertical: 11,
+    paddingHorizontal: 13,
+    borderRadius: 14,
+    backgroundColor: 'rgba(212, 175, 55, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(212, 175, 55, 0.34)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  starsShowcaseLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    flex: 1,
+  },
+  goldIconEmblem: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: 'rgba(212, 175, 55, 0.2)',
+    borderWidth: 1,
+    borderColor: 'rgba(253, 230, 138, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  goldIconEmblemLarge: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: 'rgba(212, 175, 55, 0.22)',
+    borderWidth: 1,
+    borderColor: 'rgba(253, 230, 138, 0.5)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  starsShowcaseValue: {
+    color: '#FDE68A',
+    fontSize: 20,
+    fontWeight: '900',
+    letterSpacing: -0.3,
+  },
+  starsShowcaseUnit: {
+    color: '#EAB308',
+    fontSize: 12,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  starsShowcaseSub: {
+    color: '#CBD5E1',
+    fontSize: 11,
+    fontWeight: '500',
+    marginTop: 1,
+  },
+  ratePillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: 'rgba(6, 12, 31, 0.65)',
+    borderWidth: 1,
+    borderColor: 'rgba(251, 191, 36, 0.38)',
+  },
+  ratePillText: {
+    color: '#FDE68A',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  itemObjective: {
+    marginTop: 14,
+    paddingLeft: 12,
+    borderLeftWidth: 2.5,
+  },
+  itemObjectiveLabel: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.1,
+    textTransform: 'uppercase',
+    marginBottom: 4,
+  },
+  itemObjectiveText: {
+    fontSize: 14,
+    lineHeight: 22,
+    color: '#E2E8F0',
+  },
+  itemFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 16,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.06)',
+  },
+  itemStats: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  commentStatPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  statText: {
+    color: '#CBD5E1',
+    fontSize: 13,
+    fontWeight: '700',
   },
   statSubText: {
-    color: '#64748B',
-    fontSize: 13,
+    color: '#94A3B8',
+    fontSize: 12,
     fontWeight: '600',
+  },
+  itemActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  expandIconBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  itemMessageBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    backgroundColor: '#3B82F6',
+    borderRadius: 999,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+  },
+  itemMessageText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  announcementCard: {
+    width: '100%',
+    paddingVertical: 18,
+    paddingHorizontal: 18,
+    borderRadius: 20,
+    backgroundColor: 'rgba(245, 158, 11, 0.07)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.3)',
+  },
+  announcementHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  announcementBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 999,
+    backgroundColor: 'rgba(245, 158, 11, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.45)',
+  },
+  announcementBadgeText: {
+    color: '#FBBF24',
+    fontSize: 10,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+    letterSpacing: 0.7,
+  },
+  announcementAuthorName: {
+    color: '#E2E8F0',
+    fontSize: 13,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
+  announcementTitle: {
+    color: '#FFFFFF',
+    fontSize: 17,
+    fontWeight: '800',
+    marginBottom: 6,
+  },
+  announcementBody: {
+    color: '#E2E8F0',
+    fontSize: 14,
+    lineHeight: 21,
+  },
+  announcementImagesContainer: {
+    marginTop: 14,
+    gap: 12,
+  },
+  announcementImageFrame: {
+    width: '100%',
+    borderRadius: 14,
+    overflow: 'hidden',
+    backgroundColor: '#040918',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.22)',
+  },
+  announcementFullImage: {
+    width: '100%',
+    maxHeight: 520,
+  },
+  announcementVideoBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    backgroundColor: 'rgba(245, 158, 11, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.35)',
+  },
+  announcementVideoText: {
+    color: '#FCD34D',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  announcementLinkBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    backgroundColor: 'rgba(59, 130, 246, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(59, 130, 246, 0.35)',
+  },
+  announcementLinkText: {
+    color: '#93C5FD',
+    fontSize: 13,
+    fontWeight: '700',
+    flex: 1,
+  },
+  allSeenTitle: {
+    color: '#FFFFFF',
+    fontSize: 18,
+    fontWeight: '800',
+    marginTop: 12,
+    textAlign: 'center',
+  },
+  emptyProfilesBanner: {
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 28,
+    paddingHorizontal: 22,
+    borderRadius: 20,
+    backgroundColor: '#0B163C',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  announcementsSectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 6,
+    paddingTop: 18,
+    paddingBottom: 10,
+  },
+  announcementsSectionTitle: {
+    color: '#FBBF24',
+    fontSize: 13,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+    letterSpacing: 0.7,
+  },
+  endOfListBox: {
+    width: '100%',
+    alignItems: 'center',
+    paddingVertical: 28,
+    paddingHorizontal: 24,
+  },
+  zoomOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(2, 6, 16, 0.96)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 12,
+  },
+  zoomCloseBtn: {
+    position: 'absolute',
+    top: 24,
+    right: 20,
+    zIndex: 10,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  zoomImage: {
+    width: '100%',
+    height: '88%',
+  },
+  expandedOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(3, 7, 18, 0.94)',
+    justifyContent: 'center',
+    padding: 14,
+  },
+  expandedCard: {
+    backgroundColor: '#0B163C',
+    borderRadius: 24,
+    maxHeight: '92%',
+    maxWidth: 680,
+    width: '100%',
+    alignSelf: 'center',
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(212, 175, 55, 0.35)',
+  },
+  expandedTopBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    backgroundColor: '#060C1F',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  expandedHeaderTitle: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  miniIconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  shrinkBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(59, 130, 246, 0.22)',
+    borderWidth: 1,
+    borderColor: '#3B82F6',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 10,
+  },
+  shrinkBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  expandedImageWrapper: {
+    width: '100%',
+    height: 340,
+    backgroundColor: '#040918',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  expandedFullImage: {
+    width: '100%',
+    height: '100%',
+  },
+  expandedFallbackAvatar: {
+    width: 140,
+    height: 140,
+    borderRadius: 70,
+    backgroundColor: 'rgba(59, 130, 246, 0.2)',
+    borderWidth: 2,
+    borderColor: '#D4AF37',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  expandedFallbackInitials: {
+    color: '#FFFFFF',
+    fontSize: 48,
+    fontWeight: '800',
+  },
+  expandedInfoBody: {
+    padding: 18,
+  },
+  expandedNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  expandedName: {
+    color: '#FFFFFF',
+    fontSize: 23,
+    fontWeight: '800',
+    flexShrink: 1,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  categoryBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    gap: 5,
+  },
+  categoryText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  expandedStarsHero: {
+    marginTop: 16,
+    padding: 14,
+    borderRadius: 16,
+    backgroundColor: 'rgba(212, 175, 55, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(212, 175, 55, 0.4)',
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  expandedStarsValue: {
+    color: '#FDE68A',
+    fontSize: 26,
+    fontWeight: '900',
+  },
+  expandedStarsLabel: {
+    color: '#EAB308',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  expandedObjectiveBox: {
+    marginTop: 14,
+    padding: 14,
+    borderRadius: 14,
+    backgroundColor: 'rgba(6, 12, 31, 0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  objectiveLabel: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#D4AF37',
+    letterSpacing: 1,
+    marginBottom: 5,
+  },
+  expandedObjectiveText: {
+    color: '#F1F5F9',
+    fontSize: 15,
+    lineHeight: 22,
+  },
+  detailsButton: {
+    backgroundColor: 'rgba(255, 255, 255, 0.07)',
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.25)',
+    borderRadius: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  detailsButtonText: {
+    color: '#E2E8F0',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  messageButton: {
+    backgroundColor: '#3B82F6',
+    borderRadius: 12,
+    paddingVertical: 13,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  messageButtonText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  centerState: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  stateText: {
+    color: '#94A3B8',
+    fontSize: 14,
+    marginTop: 10,
+    textAlign: 'center',
+  },
+  errorText: {
+    color: '#FCA5A5',
+    fontSize: 14,
+    marginTop: 10,
+    textAlign: 'center',
+  },
+  retryButton: {
+    marginTop: 14,
+    backgroundColor: '#3B82F6',
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  retryButtonText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(3, 7, 18, 0.84)',
+    justifyContent: 'center',
+    padding: 16,
+  },
+  modalCard: {
+    backgroundColor: '#0B163C',
+    borderRadius: 22,
+    padding: 20,
+    maxHeight: '90%',
+    maxWidth: 480,
+    width: '100%',
+    alignSelf: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(212, 175, 55, 0.25)',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 14,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    flex: 1,
+    paddingRight: 8,
+  },
+  tabRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 14,
+  },
+  tabBtn: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: '#060C1F',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.18)',
+  },
+  tabBtnActive: {
+    backgroundColor: 'rgba(59, 130, 246, 0.2)',
+    borderColor: '#3B82F6',
+  },
+  tabBtnText: {
+    color: '#94A3B8',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  tabBtnTextActive: {
+    color: '#FFFFFF',
   },
   ratingSummaryBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 8,
-    marginBottom: 6,
+    padding: 14,
+    borderRadius: 16,
+    backgroundColor: 'rgba(212, 175, 55, 0.09)',
+    borderWidth: 1,
+    borderColor: 'rgba(212, 175, 55, 0.35)',
+    marginBottom: 10,
   },
-  ratingAvgText: {
-    color: '#FFFFFF',
-    fontSize: 40,
-    fontWeight: '800',
-    letterSpacing: -1,
+  ratingTotalBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 14,
+    backgroundColor: 'rgba(212, 175, 55, 0.18)',
+    borderWidth: 1,
+    borderColor: 'rgba(253, 230, 138, 0.45)',
+  },
+  ratingTotalText: {
+    color: '#FDE68A',
+    fontSize: 28,
+    fontWeight: '900',
+    letterSpacing: -0.5,
   },
   ratingMetaText: {
-    color: '#94A3B8',
-    fontSize: 13,
+    color: '#CBD5E1',
+    fontSize: 12,
     fontWeight: '600',
-    marginTop: 4,
+    marginTop: 5,
   },
   myRatingBox: {
     alignItems: 'flex-start',
@@ -2759,6 +3540,62 @@ const styles = StyleSheet.create({
     color: '#FCA5A5',
     fontSize: 13,
     fontWeight: '600',
+  },
+  emptyInteractionText: {
+    color: '#94A3B8',
+    fontSize: 13,
+    textAlign: 'center',
+    paddingVertical: 24,
+  },
+  interactionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.06)',
+  },
+  smallAvatar: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(59, 130, 246, 0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 10,
+    overflow: 'hidden',
+  },
+  smallAvatarText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  interactionAuthor: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  commentItem: {
+    backgroundColor: 'rgba(6, 12, 31, 0.7)',
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.06)',
+  },
+  commentHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  commentBody: {
+    color: '#E2E8F0',
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  verifiedLink: {
+    color: '#60A5FA',
+    textDecorationLine: 'underline',
+    fontWeight: '700',
   },
   replyBtn: {
     alignSelf: 'flex-start',
@@ -2799,713 +3636,6 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingRight: 8,
   },
-  itemObjectiveLabel: {
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1,
-    textTransform: 'uppercase',
-    marginBottom: 6,
-  },
-  allSeenTitle: {
-    color: '#FFFFFF',
-    fontSize: 18,
-    fontWeight: '800',
-    marginTop: 12,
-    textAlign: 'center',
-  },
-  emptyProfilesBanner: {
-    width: '100%',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 28,
-    paddingHorizontal: 22,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(148, 163, 184, 0.16)',
-  },
-  announcementsSectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 18,
-    paddingTop: 18,
-    paddingBottom: 10,
-  },
-  announcementsSectionTitle: {
-    color: '#FBBF24',
-    fontSize: 14,
-    fontWeight: '800',
-    textTransform: 'uppercase',
-    letterSpacing: 0.7,
-  },
-  endOfListBox: {
-    width: '100%',
-    alignItems: 'center',
-    paddingVertical: 32,
-    paddingHorizontal: 24,
-  },
-  gridContainer: {
-    paddingBottom: 36,
-  },
-  item: {
-    width: '100%',
-    paddingVertical: 22,
-    paddingHorizontal: 18,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(148, 163, 184, 0.16)',
-  },
-  announcementCard: {
-    width: '100%',
-    paddingVertical: 20,
-    paddingHorizontal: 18,
-    backgroundColor: 'rgba(245, 158, 11, 0.06)',
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(245, 158, 11, 0.25)',
-    borderLeftWidth: 3,
-    borderLeftColor: '#F59E0B',
-  },
-  announcementHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 10,
-  },
-  announcementBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-    backgroundColor: 'rgba(245, 158, 11, 0.16)',
-    borderWidth: 1,
-    borderColor: 'rgba(245, 158, 11, 0.4)',
-  },
-  announcementBadgeText: {
-    color: '#FBBF24',
-    fontSize: 11,
-    fontWeight: '800',
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
-  },
-  announcementAuthorName: {
-    color: '#CBD5E1',
-    fontSize: 13,
-    fontWeight: '700',
-    flexShrink: 1,
-  },
-  announcementTitle: {
-    color: '#FFFFFF',
-    fontSize: 18,
-    fontWeight: '800',
-    marginBottom: 6,
-  },
-  announcementBody: {
-    color: '#E2E8F0',
-    fontSize: 14,
-    lineHeight: 21,
-  },
-  announcementImagesContainer: {
-    marginTop: 14,
-    gap: 12,
-  },
-  announcementImageFrame: {
-    width: '100%',
-    borderRadius: 14,
-    overflow: 'hidden',
-    backgroundColor: '#040918',
-    borderWidth: 1,
-    borderColor: 'rgba(245, 158, 11, 0.2)',
-  },
-  announcementFullImage: {
-    width: '100%',
-    maxHeight: 520,
-  },
-  announcementVideoBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    borderRadius: 10,
-    backgroundColor: 'rgba(245, 158, 11, 0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(245, 158, 11, 0.35)',
-  },
-  announcementVideoText: {
-    color: '#FCD34D',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  announcementLinkBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 12,
-    paddingVertical: 9,
-    paddingHorizontal: 12,
-    borderRadius: 10,
-    backgroundColor: 'rgba(59, 130, 246, 0.14)',
-    borderWidth: 1,
-    borderColor: 'rgba(59, 130, 246, 0.35)',
-  },
-  announcementLinkText: {
-    color: '#93C5FD',
-    fontSize: 13,
-    fontWeight: '700',
-    flex: 1,
-  },
-  zoomOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(2, 6, 16, 0.96)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 12,
-  },
-  zoomCloseBtn: {
-    position: 'absolute',
-    top: 24,
-    right: 20,
-    zIndex: 10,
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: 'rgba(255, 255, 255, 0.16)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  zoomImage: {
-    width: '100%',
-    height: '88%',
-  },
-  itemHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  itemAvatar: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
-    borderWidth: 2,
-    backgroundColor: 'rgba(59, 130, 246, 0.18)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 14,
-    position: 'relative',
-  },
-  itemName: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#FFFFFF',
-    letterSpacing: -0.2,
-    flexShrink: 1,
-  },
-  itemMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 4,
-  },
-  itemCategory: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  ghostBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  itemObjective: {
-    marginTop: 16,
-    paddingLeft: 14,
-    borderLeftWidth: 3,
-  },
-  itemObjectiveText: {
-    fontSize: 15,
-    lineHeight: 23,
-    color: '#E2E8F0',
-  },
-  itemFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 18,
-  },
-  itemStats: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 18,
-  },
-  statBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingVertical: 4,
-  },
-  statText: {
-    color: '#94A3B8',
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  itemActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  itemMessageBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: '#3B82F6',
-    borderRadius: 999,
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-  },
-  itemMessageText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  card: {
-    backgroundColor: '#0D1B4B',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: CARD_GAP,
-    borderWidth: 1,
-    borderColor: 'rgba(59, 130, 246, 0.25)',
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  avatar: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: 'rgba(59, 130, 246, 0.2)',
-    borderWidth: 1.5,
-    borderColor: '#3B82F6',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-    position: 'relative',
-  },
-  avatarImage: {
-    width: '100%',
-    height: '100%',
-    borderRadius: 26,
-  },
-  avatarText: {
-    color: '#FFFFFF',
-    fontSize: 17,
-    fontWeight: '800',
-  },
-  onlineDotCard: {
-    position: 'absolute',
-    bottom: 0,
-    right: 0,
-    width: 13,
-    height: 13,
-    borderRadius: 7,
-    backgroundColor: '#10B981',
-    borderWidth: 2,
-    borderColor: '#0D1B4B',
-  },
-  identityBlock: {
-    flex: 1,
-  },
-  nameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-  },
-  fullName: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: '#FFFFFF',
-    flexShrink: 1,
-  },
-  verifiedIcon: {
-    marginLeft: 6,
-  },
-  newBadge: {
-    marginLeft: 8,
-    backgroundColor: 'rgba(16, 185, 129, 0.18)',
-    borderWidth: 1,
-    borderColor: '#10B981',
-    borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-  },
-  newBadgeText: {
-    color: '#6EE7B7',
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 6,
-  },
-  onlineLabelText: {
-    color: '#10B981',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  topRightIcons: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginLeft: 6,
-  },
-  miniIconBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  categoryBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 8,
-    gap: 5,
-  },
-  categoryText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  objectiveBox: {
-    marginTop: 14,
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: 'rgba(7, 14, 38, 0.65)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.06)',
-  },
-  objectiveLabel: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: '#F59E0B',
-    letterSpacing: 1,
-    marginBottom: 4,
-  },
-  objectiveDescription: {
-    fontSize: 14,
-    color: '#E2E8F0',
-    lineHeight: 20,
-  },
-  socialBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 12,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.08)',
-  },
-  socialLeftGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  socialActionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingVertical: 4,
-    paddingHorizontal: 4,
-  },
-  socialCountText: {
-    color: '#CBD5E1',
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  cardButtonsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginTop: 12,
-  },
-  detailsButton: {
-    backgroundColor: 'rgba(255, 255, 255, 0.07)',
-    borderWidth: 1,
-    borderColor: 'rgba(148, 163, 184, 0.25)',
-    borderRadius: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  detailsButtonText: {
-    color: '#E2E8F0',
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  messageButton: {
-    backgroundColor: '#3B82F6',
-    borderRadius: 12,
-    paddingVertical: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  messageButtonText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  expandedOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(3, 7, 18, 0.94)',
-    justifyContent: 'center',
-    padding: 14,
-  },
-  expandedCard: {
-    backgroundColor: '#0D1B4B',
-    borderRadius: 22,
-    maxHeight: '92%',
-    maxWidth: 680,
-    width: '100%',
-    alignSelf: 'center',
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: 'rgba(59, 130, 246, 0.4)',
-  },
-  expandedTopBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    backgroundColor: '#070E26',
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.08)',
-  },
-  expandedHeaderTitle: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '800',
-  },
-  shrinkBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: 'rgba(59, 130, 246, 0.25)',
-    borderWidth: 1,
-    borderColor: '#3B82F6',
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 10,
-  },
-  shrinkBtnText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  expandedImageWrapper: {
-    width: '100%',
-    height: 360,
-    backgroundColor: '#040918',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  expandedFullImage: {
-    width: '100%',
-    height: '100%',
-  },
-  expandedFallbackAvatar: {
-    width: 140,
-    height: 140,
-    borderRadius: 70,
-    backgroundColor: 'rgba(59, 130, 246, 0.22)',
-    borderWidth: 2,
-    borderColor: '#3B82F6',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  expandedFallbackInitials: {
-    color: '#FFFFFF',
-    fontSize: 48,
-    fontWeight: '800',
-  },
-  expandedInfoBody: {
-    padding: 18,
-  },
-  expandedNameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  expandedName: {
-    color: '#FFFFFF',
-    fontSize: 22,
-    fontWeight: '800',
-    flexShrink: 1,
-  },
-  expandedObjectiveBox: {
-    marginTop: 14,
-    padding: 14,
-    borderRadius: 14,
-    backgroundColor: 'rgba(7, 14, 38, 0.72)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-  },
-  expandedObjectiveText: {
-    color: '#F1F5F9',
-    fontSize: 15,
-    lineHeight: 22,
-  },
-  centerState: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 24,
-  },
-  stateText: {
-    color: '#94A3B8',
-    fontSize: 14,
-    marginTop: 12,
-    textAlign: 'center',
-  },
-  errorText: {
-    color: '#FCA5A5',
-    fontSize: 14,
-    marginTop: 10,
-    textAlign: 'center',
-  },
-  retryButton: {
-    marginTop: 14,
-    backgroundColor: '#3B82F6',
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    borderRadius: 10,
-  },
-  retryButtonText: {
-    color: '#FFFFFF',
-    fontWeight: '700',
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(3, 7, 18, 0.82)',
-    justifyContent: 'center',
-    padding: 16,
-  },
-  modalCard: {
-    backgroundColor: '#0D1B4B',
-    borderRadius: 20,
-    padding: 20,
-    maxHeight: '90%',
-    maxWidth: 480,
-    width: '100%',
-    alignSelf: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(59, 130, 246, 0.35)',
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 14,
-  },
-  modalTitle: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: '#FFFFFF',
-    flex: 1,
-    paddingRight: 8,
-  },
-  tabRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 14,
-  },
-  tabBtn: {
-    flex: 1,
-    paddingVertical: 9,
-    borderRadius: 10,
-    backgroundColor: '#070E26',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(148, 163, 184, 0.2)',
-  },
-  tabBtnActive: {
-    backgroundColor: 'rgba(59, 130, 246, 0.22)',
-    borderColor: '#3B82F6',
-  },
-  tabBtnText: {
-    color: '#94A3B8',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  tabBtnTextActive: {
-    color: '#FFFFFF',
-  },
-  emptyInteractionText: {
-    color: '#94A3B8',
-    fontSize: 13,
-    textAlign: 'center',
-    paddingVertical: 24,
-  },
-  interactionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.06)',
-  },
-  smallAvatar: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: 'rgba(59, 130, 246, 0.25)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 10,
-    overflow: 'hidden',
-  },
-  smallAvatarText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  interactionAuthor: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  commentItem: {
-    backgroundColor: 'rgba(7, 14, 38, 0.7)',
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 10,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.06)',
-  },
-  commentHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
-  commentBody: {
-    color: '#E2E8F0',
-    fontSize: 13,
-    lineHeight: 19,
-  },
-  verifiedLink: {
-    color: '#60A5FA',
-    textDecorationLine: 'underline',
-    fontWeight: '700',
-  },
   commentComposer: {
     flexDirection: 'row',
     alignItems: 'flex-end',
@@ -3517,7 +3647,7 @@ const styles = StyleSheet.create({
   },
   commentInput: {
     flex: 1,
-    backgroundColor: '#070E26',
+    backgroundColor: '#060C1F',
     borderWidth: 1,
     borderColor: 'rgba(148, 163, 184, 0.25)',
     borderRadius: 12,
