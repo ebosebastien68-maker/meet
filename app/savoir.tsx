@@ -1,8 +1,6 @@
 import React from 'react';
-import { Stack, useRouter } from 'expo-router';
 import {
   Image,
-  Platform,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -11,9 +9,7 @@ import {
   Text,
   View,
 } from 'react-native';
-
-// Chemin relatif : ce fichier et image.png sont tous deux dans app/
-const PLATFORM_IMAGE = require('./image.png');
+import { useRouter } from 'expo-router';
 
 const COLORS = {
   background: '#F6F7FC',
@@ -70,20 +66,23 @@ export default function MEETPresentation() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <Stack.Screen options={{ headerShown: false }} />
       <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
 
-      <View style={styles.topBar}>
+      <View style={styles.navigationHeader}>
         <Pressable
-          onPress={() => router.dismissTo('/profile')}
-          style={({ pressed }) => [styles.backButton, pressed && styles.backButtonPressed]}
+          style={styles.backButton}
+          onPress={() => router.replace('/profile')}
           accessibilityRole="button"
           accessibilityLabel="Retour au profil"
-          hitSlop={8}
+          android_ripple={{ color: '#E8E0FF', borderless: false }}
         >
           <Text style={styles.backArrow}>‹</Text>
-          <Text style={styles.backText}>Profil</Text>
+          <Text style={styles.backButtonText}>Retour au profil</Text>
         </Pressable>
+        <View style={styles.headerBrand}>
+          <Text style={styles.headerBrandText}>MEET</Text>
+          <Text style={styles.headerBrandCaption}>NOTRE VISION</Text>
+        </View>
       </View>
 
       <ScrollView
@@ -97,14 +96,6 @@ export default function MEETPresentation() {
           </View>
           <Text style={styles.brand}>MEET</Text>
           <Text style={styles.tagline}>Là où les objectifs se rencontrent.</Text>
-          <View style={styles.imageFrame}>
-            <Image
-              source={PLATFORM_IMAGE}
-              style={styles.platformImage}
-              resizeMode="contain"
-              accessibilityLabel="Image de la plateforme MEET"
-            />
-          </View>
           <Text style={styles.heroText}>
             Une plateforme pour rapprocher les personnes, faire circuler les idées et
             permettre à chacun de trouver des relations qui ont du sens.
@@ -114,6 +105,30 @@ export default function MEETPresentation() {
             <View style={styles.categoryPill}><Text style={styles.categoryText}>♥  Amour</Text></View>
             <View style={styles.categoryPill}><Text style={styles.categoryText}>♧  Amitié</Text></View>
           </View>
+        </View>
+
+        <View style={styles.platformPreview}>
+          <View style={styles.platformPreviewHeader}>
+            <View style={styles.previewIcon}>
+              <Text style={styles.previewIconText}>◎</Text>
+            </View>
+            <View style={styles.platformPreviewCopy}>
+              <Text style={styles.platformPreviewEyebrow}>DÉCOUVREZ MEET</Text>
+              <Text style={styles.platformPreviewTitle}>Une communauté d'objectifs</Text>
+              <Text style={styles.platformPreviewDescription}>Un aperçu de l'expérience et des profils publiés sur la plateforme.</Text>
+            </View>
+          </View>
+          <View style={styles.platformImageFrame}>
+            <Image
+              source={require('./image.png')}
+              style={styles.platformImage}
+              resizeMode="contain"
+              accessibilityLabel="Capture d'écran de la plateforme MEET présentant des profils classés par objectifs"
+            />
+          </View>
+          <Text style={styles.platformImageCaption}>
+            Des personnes différentes, des objectifs qui peuvent se compléter.
+          </Text>
         </View>
 
         <View style={styles.introPanel}>
@@ -193,8 +208,8 @@ export default function MEETPresentation() {
             'Méfiez-vous des demandes d’argent urgentes, des promesses irréalistes et des investissements non vérifiés.',
             'Refusez toute pression, menace, exploitation sexuelle ou tentative de traite des êtres humains.',
             'Ne transmettez pas de photos intimes sous la pression et protégez vos informations personnelles.',
-            'En cas de comportement suspect, interrompez l’échange et utilisez les moyens de signalement et de blocage disponibles.',
-            'Pour une première rencontre physique, privilégiez un lieu public et informez une personne de confiance.',
+            'En cas de comportement suspect, interrompez l’échange et utilisez les moyens de signalement et de blocage disponibles.' ,
+            'Pour une première rencontre physique, privilégiez un lieu public et informez une personne de confiance.' ,
           ].map((item, index) => (
             <View key={index} style={styles.safetyItem}>
               <Text style={styles.safetyCheck}>✓</Text>
@@ -221,36 +236,34 @@ export default function MEETPresentation() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-    paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0,
-  },
-  topBar: { paddingHorizontal: 18, paddingVertical: 8, alignItems: 'flex-start' },
-  backButton: {
+  safeArea: { flex: 1, backgroundColor: COLORS.background },
+  navigationHeader: {
+    minHeight: 64,
+    paddingHorizontal: 18,
+    paddingVertical: 9,
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 44,
-    paddingLeft: 14,
-    paddingRight: 18,
-    borderRadius: 22,
+    justifyContent: 'space-between',
     backgroundColor: COLORS.white,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
   },
-  backButtonPressed: { backgroundColor: COLORS.purpleSoft },
-  backArrow: { color: COLORS.purple, fontSize: 28, lineHeight: 30, marginRight: 8 },
-  backText: { color: COLORS.navy, fontSize: 15, fontWeight: '800' },
-  imageFrame: {
-    alignSelf: 'stretch',
-    marginTop: 20,
-    padding: 6,
-    borderRadius: 20,
-    backgroundColor: '#243054',
+  backButton: {
+    minHeight: 42,
+    paddingHorizontal: 13,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.purpleSoft,
+    borderRadius: 14,
+    overflow: 'hidden',
   },
-  platformImage: { width: '100%', height: undefined, aspectRatio: 16 / 9, borderRadius: 14 },
+  backArrow: { color: COLORS.purple, fontSize: 29, lineHeight: 31, fontWeight: '700', marginRight: 7, marginTop: -2 },
+  backButtonText: { color: COLORS.navy, fontSize: 13, fontWeight: '800' },
+  headerBrand: { alignItems: 'flex-end' },
+  headerBrandText: { color: COLORS.navy, fontSize: 17, fontWeight: '900', letterSpacing: 1.5 },
+  headerBrandCaption: { color: COLORS.purple, fontSize: 9, fontWeight: '900', letterSpacing: 1.3, marginTop: 2 },
   screen: { flex: 1 },
-  content: { padding: 18, paddingTop: 6, paddingBottom: 36 },
+  content: { padding: 18, paddingBottom: 36 },
   hero: {
     backgroundColor: COLORS.navy,
     borderRadius: 26,
@@ -276,6 +289,29 @@ const styles = StyleSheet.create({
   categoryRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 20 },
   categoryPill: { backgroundColor: '#243054', borderRadius: 30, paddingVertical: 8, paddingHorizontal: 12 },
   categoryText: { color: COLORS.white, fontSize: 12, fontWeight: '700' },
+  platformPreview: {
+    backgroundColor: COLORS.white,
+    borderRadius: 23,
+    padding: 14,
+    marginTop: 18,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    shadowColor: '#172447',
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.07,
+    shadowRadius: 14,
+    elevation: 3,
+  },
+  platformPreviewHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 13 },
+  previewIcon: { width: 44, height: 44, borderRadius: 14, backgroundColor: COLORS.purpleSoft, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+  previewIconText: { color: COLORS.purple, fontSize: 30, fontWeight: '700', lineHeight: 34 },
+  platformPreviewCopy: { flex: 1 },
+  platformPreviewEyebrow: { color: COLORS.purple, fontSize: 9, fontWeight: '900', letterSpacing: 1.4, marginBottom: 3 },
+  platformPreviewTitle: { color: COLORS.navy, fontSize: 16, lineHeight: 21, fontWeight: '900' },
+  platformPreviewDescription: { color: COLORS.muted, fontSize: 12, lineHeight: 17, marginTop: 3 },
+  platformImageFrame: { backgroundColor: '#080E27', borderRadius: 17, padding: 5, overflow: 'hidden' },
+  platformImage: { width: '100%', aspectRatio: 674 / 1364, borderRadius: 12 },
+  platformImageCaption: { color: COLORS.muted, fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 11, paddingHorizontal: 7 },
   introPanel: { backgroundColor: COLORS.purpleSoft, borderRadius: 20, padding: 20, marginTop: 18, borderWidth: 1, borderColor: '#E4D8FF' },
   introQuote: { color: '#38206D', fontSize: 17, lineHeight: 26, fontWeight: '800' },
   introNote: { color: '#65528C', fontSize: 13, lineHeight: 20, marginTop: 10 },
