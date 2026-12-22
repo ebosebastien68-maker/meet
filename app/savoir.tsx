@@ -1,5 +1,9 @@
 import React from 'react';
+import { Stack, useRouter } from 'expo-router';
 import {
+  Image,
+  Platform,
+  Pressable,
   SafeAreaView,
   ScrollView,
   StatusBar,
@@ -7,6 +11,9 @@ import {
   Text,
   View,
 } from 'react-native';
+
+// Chemin relatif : ce fichier et image.png sont tous deux dans app/
+const PLATFORM_IMAGE = require('./image.png');
 
 const COLORS = {
   background: '#F6F7FC',
@@ -59,9 +66,26 @@ function SectionTitle({ eyebrow, title, description }: {
 }
 
 export default function MEETPresentation() {
+  const router = useRouter();
+
   return (
     <SafeAreaView style={styles.safeArea}>
+      <Stack.Screen options={{ headerShown: false }} />
       <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
+
+      <View style={styles.topBar}>
+        <Pressable
+          onPress={() => router.dismissTo('/profile')}
+          style={({ pressed }) => [styles.backButton, pressed && styles.backButtonPressed]}
+          accessibilityRole="button"
+          accessibilityLabel="Retour au profil"
+          hitSlop={8}
+        >
+          <Text style={styles.backArrow}>‹</Text>
+          <Text style={styles.backText}>Profil</Text>
+        </Pressable>
+      </View>
+
       <ScrollView
         style={styles.screen}
         contentContainerStyle={styles.content}
@@ -73,6 +97,14 @@ export default function MEETPresentation() {
           </View>
           <Text style={styles.brand}>MEET</Text>
           <Text style={styles.tagline}>Là où les objectifs se rencontrent.</Text>
+          <View style={styles.imageFrame}>
+            <Image
+              source={PLATFORM_IMAGE}
+              style={styles.platformImage}
+              resizeMode="contain"
+              accessibilityLabel="Image de la plateforme MEET"
+            />
+          </View>
           <Text style={styles.heroText}>
             Une plateforme pour rapprocher les personnes, faire circuler les idées et
             permettre à chacun de trouver des relations qui ont du sens.
@@ -161,8 +193,8 @@ export default function MEETPresentation() {
             'Méfiez-vous des demandes d’argent urgentes, des promesses irréalistes et des investissements non vérifiés.',
             'Refusez toute pression, menace, exploitation sexuelle ou tentative de traite des êtres humains.',
             'Ne transmettez pas de photos intimes sous la pression et protégez vos informations personnelles.',
-            'En cas de comportement suspect, interrompez l’échange et utilisez les moyens de signalement et de blocage disponibles.' ,
-            'Pour une première rencontre physique, privilégiez un lieu public et informez une personne de confiance.' ,
+            'En cas de comportement suspect, interrompez l’échange et utilisez les moyens de signalement et de blocage disponibles.',
+            'Pour une première rencontre physique, privilégiez un lieu public et informez une personne de confiance.',
           ].map((item, index) => (
             <View key={index} style={styles.safetyItem}>
               <Text style={styles.safetyCheck}>✓</Text>
@@ -189,9 +221,36 @@ export default function MEETPresentation() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: COLORS.background },
+  safeArea: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+    paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0,
+  },
+  topBar: { paddingHorizontal: 18, paddingVertical: 8, alignItems: 'flex-start' },
+  backButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 44,
+    paddingLeft: 14,
+    paddingRight: 18,
+    borderRadius: 22,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  backButtonPressed: { backgroundColor: COLORS.purpleSoft },
+  backArrow: { color: COLORS.purple, fontSize: 28, lineHeight: 30, marginRight: 8 },
+  backText: { color: COLORS.navy, fontSize: 15, fontWeight: '800' },
+  imageFrame: {
+    alignSelf: 'stretch',
+    marginTop: 20,
+    padding: 6,
+    borderRadius: 20,
+    backgroundColor: '#243054',
+  },
+  platformImage: { width: '100%', height: undefined, aspectRatio: 16 / 9, borderRadius: 14 },
   screen: { flex: 1 },
-  content: { padding: 18, paddingBottom: 36 },
+  content: { padding: 18, paddingTop: 6, paddingBottom: 36 },
   hero: {
     backgroundColor: COLORS.navy,
     borderRadius: 26,
