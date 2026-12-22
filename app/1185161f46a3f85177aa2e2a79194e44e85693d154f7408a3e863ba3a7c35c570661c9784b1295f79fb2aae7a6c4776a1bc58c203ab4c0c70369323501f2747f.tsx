@@ -20,7 +20,14 @@ import { API_BASE_URL } from '../lib/api';
 
 const ADMIN_KEY_STORAGE = '@meet_admin_secret_key';
 
-type AdminTab = 'accounts' | 'profiles' | 'announcements' | 'notifications' | 'pending' | 'search';
+type AdminTab =
+  | 'accounts'
+  | 'profiles'
+  | 'announcements'
+  | 'notifications'
+  | 'reports'
+  | 'pending'
+  | 'search';
 type ProfileSubAction = 'star' | 'comment' | 'reply';
 type AnnouncementSubAction = 'like' | 'comment' | 'reply';
 type SelectionMode = 'manual' | 'auto';
@@ -57,6 +64,27 @@ interface SystemNotification {
   recipient_language: string | null;
   is_read: boolean;
   created_at: string;
+}
+
+interface ProfileReportItem {
+  id: string;
+  reported_profile_id: string;
+  reporter_id: string | null;
+  reporter_key: string;
+  reason: string;
+  created_at: string;
+}
+
+interface HiddenReportedProfile {
+  id: string;
+  full_name: string;
+  slug: string | null;
+  is_verified: boolean;
+  account_type: string;
+  is_hidden: boolean;
+  created_at: string;
+  reports_count: number;
+  reports: ProfileReportItem[];
 }
 
 interface ProfileSearchResult {
@@ -137,6 +165,9 @@ export default function AdminScreen() {
   const [notifBody, setNotifBody] = useState<string>('');
   const [notifLang, setNotifLang] = useState<string>('');
   const [systemNotifications, setSystemNotifications] = useState<SystemNotification[]>([]);
+
+  // Onglet Signalements (Profils masqués)
+  const [hiddenProfiles, setHiddenProfiles] = useState<HiddenReportedProfile[]>([]);
 
   // Onglet Pending (créées par les utilisateurs authentifiés)
   const [pendingList, setPendingList] = useState<PendingAnnouncement[]>([]);
@@ -230,6 +261,18 @@ export default function AdminScreen() {
     [callAdminApi]
   );
 
+  const loadHiddenReportedProfiles = useCallback(
+    async (keyOverride?: string) => {
+      const { ok, json } = await callAdminApi(
+        { action: 'list_hidden_reported_profiles' },
+        keyOverride
+      );
+      if (!ok) throw new Error(json.error || 'Impossible de charger les profils signalés.');
+      setHiddenProfiles(json.profiles || []);
+    },
+    [callAdminApi]
+  );
+
   const handleConnect = async () => {
     const key = adminKey.trim();
     if (!key) return;
@@ -238,6 +281,7 @@ export default function AdminScreen() {
       await loadAccounts(key, '');
       await loadPending(key);
       await loadSystemNotifications(key);
+      await loadHiddenReportedProfiles(key);
       await AsyncStorage.setItem(ADMIN_KEY_STORAGE, key).catch(() => {});
       setAuthenticated(true);
     } catch (err: any) {
@@ -508,6 +552,25 @@ export default function AdminScreen() {
       });
       if (!ok) throw new Error(json.error || 'Suppression impossible.');
       setSystemNotifications((prev) => prev.filter((n) => n.id !== notificationId));
+    } catch (err: any) {
+      showAlert('Erreur', err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // ===== Onglet Signalements (Profils masqués) =====
+  const handleRestoreHiddenProfile = async (profileId: string, fullName: string) => {
+    setBusy(true);
+    try {
+      const { ok, json } = await callAdminApi({
+        action: 'restore_hidden_profile',
+        profile_id: profileId,
+        clear_reports: true,
+      });
+      if (!ok) throw new Error(json.error || 'Impossible de réactiver ce profil.');
+      setHiddenProfiles((prev) => prev.filter((p) => p.id !== profileId));
+      showAlert('Profil réactivé', `${fullName} est de nouveau visible et ses signalements ont été effacés.`);
     } catch (err: any) {
       showAlert('Erreur', err.message);
     } finally {
@@ -795,6 +858,7 @@ export default function AdminScreen() {
             { key: 'profiles', label: 'Profils' },
             { key: 'announcements', label: 'Annonces' },
             { key: 'notifications', label: 'Notifications' },
+            { key: 'reports', label: `Signalés (${hiddenProfiles.length})` },
             { key: 'pending', label: `Pending (${pendingList.length})` },
             { key: 'search', label: 'Recherche ID' },
           ] as { key: AdminTab; label: string }[]
@@ -1204,6 +1268,68 @@ export default function AdminScreen() {
                 ))
               )}
             </View>
+          </View>
+        )}
+
+        {/* ===================== ONGLET SIGNALEMENTS (PROFILS MASQUÉS) ===================== */}
+        {activeTab === 'reports' && (
+          <View style={styles.card}>
+            <View style={styles.rowBetween}>
+              <Text style={styles.cardTitle}>
+                Profils signalés & masqués ({hiddenProfiles.length})
+              </Text>
+              <TouchableOpacity onPress={() => loadHiddenReportedProfiles()}>
+                <Text style={styles.linkText}>Actualiser</Text>
+              </TouchableOpacity>
+            </View>
+
+            {hiddenProfiles.length === 0 ? (
+              <Text style={styles.emptyText}>Aucun profil masqué par signalement.</Text>
+            ) : (
+              hiddenProfiles.map((p) => (
+                <View key={p.id} style={styles.reportCard}>
+                  <View style={styles.rowBetween}>
+                    <View style={{ flex: 1, marginRight: 8 }}>
+                      <Text style={styles.pendingTitle}>
+                        {p.full_name} {p.is_verified ? '✓' : ''}
+                      </Text>
+                      <Text style={styles.accountId} numberOfLines={1}>
+                        {p.id}
+                      </Text>
+                    </View>
+                    <TouchableOpacity onPress={() => copyId('profile_id', p.id)}>
+                      <Ionicons name="copy-outline" size={18} color="#93C5FD" />
+                    </TouchableOpacity>
+                  </View>
+
+                  <Text style={styles.reportCountText}>
+                    {p.reports_count} signalement(s)
+                  </Text>
+
+                  {p.reports.length > 0 && (
+                    <View style={{ gap: 6, marginTop: 4 }}>
+                      {p.reports.map((r) => (
+                        <View key={r.id} style={styles.reportItem}>
+                          <Text style={styles.reportReason}>{r.reason}</Text>
+                          <Text style={styles.reportMeta}>
+                            {new Date(r.created_at).toLocaleString()} •{' '}
+                            {r.reporter_id ? `user: ${r.reporter_id}` : `key: ${r.reporter_key}`}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  )}
+
+                  <TouchableOpacity
+                    style={[styles.primaryBtn, { backgroundColor: '#10B981', marginTop: 8 }]}
+                    onPress={() => handleRestoreHiddenProfile(p.id, p.full_name)}
+                    disabled={busy}
+                  >
+                    <Text style={styles.primaryBtnText}>Rendre visible</Text>
+                  </TouchableOpacity>
+                </View>
+              ))
+            )}
           </View>
         )}
 
@@ -1618,6 +1744,25 @@ const styles = StyleSheet.create({
     marginTop: 10,
     gap: 6,
   },
+  reportCard: {
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: 'rgba(7,14,38,0.8)',
+    borderWidth: 1,
+    borderColor: 'rgba(239,68,68,0.4)',
+    marginTop: 10,
+    gap: 6,
+  },
+  reportCountText: { color: '#FCA5A5', fontSize: 12, fontWeight: '800' },
+  reportItem: {
+    padding: 8,
+    borderRadius: 8,
+    backgroundColor: 'rgba(13,27,75,0.85)',
+    borderLeftWidth: 2,
+    borderLeftColor: '#EF4444',
+  },
+  reportReason: { color: '#FFFFFF', fontSize: 13, fontWeight: '600' },
+  reportMeta: { color: '#94A3B8', fontSize: 11, marginTop: 2 },
   pendingTitle: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
   pendingMeta: { color: '#FBBF24', fontSize: 11, fontWeight: '600' },
   pendingBody: { color: '#E2E8F0', fontSize: 13, lineHeight: 19 },
