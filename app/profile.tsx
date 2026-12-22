@@ -44,6 +44,7 @@ interface UserProfile {
   slug?: string | null;
   stars_avg?: number;
   stars_count?: number;
+  stars_sum?: number;
   views_count?: number;
   comments_count?: number;
   language?: string | null;
@@ -706,6 +707,7 @@ export default function ProfileScreen() {
                   ...prev,
                   stars_avg: Number(summary.stars_avg ?? 0),
                   stars_count: Number(summary.stars_count ?? 0),
+                  stars_sum: Number(summary.stars_sum ?? 0),
                   views_count: Number(summary.views_count ?? prev.views_count ?? 0),
                   comments_count: Number(summary.comments_count ?? prev.comments_count ?? 0),
                 }
@@ -1072,6 +1074,7 @@ export default function ProfileScreen() {
   const accent = savedCat?.color ?? '#3B82F6';
   const isPublicSaved = profileData?.account_type === 'public';
   const starsCount = profileData?.stars_count || 0;
+  const starsSum = Number(profileData?.stars_sum ?? 0);
   const pendingFull = pendingAnnouncements.length >= MAX_PENDING_ANNOUNCEMENTS;
 
   return (
@@ -1169,11 +1172,11 @@ export default function ProfileScreen() {
                       <View style={styles.statItem}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                           <Ionicons name="star" size={18} color="#FBBF24" />
-                          <Text style={styles.statValue}>
-                            {starsCount > 0 ? Number(profileData?.stars_avg || 0).toFixed(1) : '–'}
-                          </Text>
+                          <Text style={styles.statValue}>{starsSum}</Text>
                         </View>
-                        <Text style={styles.statLabel}>{starsCount} avis</Text>
+                        <Text style={styles.statLabel}>
+                          étoiles ({starsCount} avis)
+                        </Text>
                       </View>
                       <View style={styles.statDivider} />
                       <View style={styles.statItem}>
@@ -1727,7 +1730,9 @@ export default function ProfileScreen() {
 
               <View style={styles.activityRow}>
                 <View style={styles.starsCol}>
-                  <Text style={styles.colTitle}>Étoiles reçues ({starsCount})</Text>
+                  <Text style={styles.colTitle}>
+                    Étoiles reçues ({starsSum}) · {starsCount} avis
+                  </Text>
 
                   {loadingActivity ? (
                     <ActivityIndicator color="#3B82F6" style={{ marginVertical: 20 }} />
