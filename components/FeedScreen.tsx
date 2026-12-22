@@ -33,6 +33,8 @@ import ProfileCard, {
 import AnnouncementCard, { AnnouncementItem } from '../components/AnnouncementCard';
 
 const SESSION_STORAGE_KEY = '@new_relation_user_session';
+const FEED_CACHE_PREFIX = '@meet_feed_cache_v1';
+const FEED_CACHE_TTL_MS = 5 * 60 * 1000;
 const SEARCH_DEBOUNCE_MS = 350;
 
 const PROFILES_PAGE_SIZE = 15;
@@ -44,6 +46,62 @@ const CARD_GAP = 14;
 type FeedEntry =
   | { type: 'profile'; key: string; data: PublicProfile }
   | { type: 'announcement'; key: string; data: AnnouncementItem };
+
+interface FeedCachePayload {
+  profiles: PublicProfile[];
+  announcements: AnnouncementItem[];
+  hasMoreProfiles: boolean;
+  hasMoreAnnouncements: boolean;
+  profilesOffset: number;
+  announcementsOffset: number;
+  savedAt: number;
+}
+
+const memoryFeedCache = new Map<string, FeedCachePayload>();
+
+function buildCacheKey(userId: string | null, category: ObjectiveCategory | 'all') {
+  return `${FEED_CACHE_PREFIX}:${userId ?? 'guest'}:${category}`;
+}
+
+async function readFeedCache(key: string): Promise<FeedCachePayload | null> {
+  const inMemory = memoryFeedCache.get(key);
+  if (inMemory) return inMemory;
+  try {
+    const raw = await AsyncStorage.getItem(key);
+    if (!raw) return null;
+    const parsed: FeedCachePayload = JSON.parse(raw);
+    if (Array.isArray(parsed?.profiles) && Array.isArray(parsed?.announcements)) {
+      memoryFeedCache.set(key, parsed);
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeFeedCache(key: string, payload: FeedCachePayload) {
+  memoryFeedCache.set(key, payload);
+  try {
+    await AsyncStorage.setItem(key, JSON.stringify(payload));
+  } catch {
+    // Ignorer
+  }
+}
+
+async function clearUserFeedCache(userId: string | null) {
+  const prefix = `${FEED_CACHE_PREFIX}:${userId ?? 'guest'}:`;
+  for (const k of Array.from(memoryFeedCache.keys())) {
+    if (k.startsWith(prefix)) memoryFeedCache.delete(k);
+  }
+  try {
+    const allKeys = await AsyncStorage.getAllKeys();
+    const toRemove = allKeys.filter((k) => k.startsWith(prefix));
+    if (toRemove.length > 0) await AsyncStorage.multiRemove(toRemove);
+  } catch {
+    // Ignorer
+  }
+}
 
 export default function FeedScreen() {
   const router = useRouter();
@@ -76,10 +134,22 @@ export default function FeedScreen() {
   const profilesOffsetRef = useRef<number>(0);
   const announcementsOffsetRef = useRef<number>(0);
   const hasDataRef = useRef<boolean>(false);
+  const activeUserIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     hasDataRef.current = profiles.length > 0 || announcements.length > 0;
   }, [profiles.length, announcements.length]);
+
+  const applyCachePayload = useCallback((cached: FeedCachePayload) => {
+    setProfiles(cached.profiles);
+    setAnnouncements(cached.announcements);
+    setHasMoreProfiles(cached.hasMoreProfiles);
+    setHasMoreAnnouncements(cached.hasMoreAnnouncements);
+    profilesOffsetRef.current = cached.profilesOffset;
+    announcementsOffsetRef.current = cached.announcementsOffset;
+    setFetchError(null);
+    setLoading(false);
+  }, []);
 
   const fetchUnreadCount = useCallback(async (token?: string | null) => {
     if (!token) {
@@ -111,10 +181,12 @@ export default function FeedScreen() {
         const parsed: AuthSession = JSON.parse(stored);
         if (parsed?.access_token && parsed?.user?.id) {
           setSession(parsed);
+          activeUserIdRef.current = parsed.user.id;
           return parsed;
         }
       }
       setSession(null);
+      activeUserIdRef.current = null;
       return null;
     } catch {
       return null;
@@ -123,6 +195,7 @@ export default function FeedScreen() {
 
   const persistSession = async (newSession: AuthSession) => {
     setSession(newSession);
+    activeUserIdRef.current = newSession.user.id;
     try {
       await AsyncStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(newSession));
     } catch {
@@ -135,6 +208,7 @@ export default function FeedScreen() {
       isRefresh?: boolean;
       isSearch?: boolean;
       overrideToken?: string | null;
+      overrideUserId?: string | null;
       category?: ObjectiveCategory | 'all';
       search?: string;
     }) => {
@@ -143,10 +217,35 @@ export default function FeedScreen() {
       const isSearch = Boolean(options?.isSearch);
       const activeCategory = options?.category ?? selectedCategory;
       const activeSearch = (options?.search ?? searchQuery).trim();
+      const activeToken =
+        options?.overrideToken !== undefined ? options.overrideToken : session?.access_token ?? null;
+      const activeUserId =
+        options?.overrideUserId !== undefined
+          ? options.overrideUserId
+          : activeToken
+          ? activeUserIdRef.current ?? session?.user?.id ?? null
+          : null;
+
+      const cacheKey = !activeSearch ? buildCacheKey(activeUserId, activeCategory) : null;
+      let showedCache = false;
+
+      if (!isRefresh && cacheKey) {
+        const cached = await readFeedCache(cacheKey);
+        if (seq !== requestSeqRef.current) return;
+        if (cached) {
+          applyCachePayload(cached);
+          showedCache = true;
+          const isFresh = Date.now() - cached.savedAt < FEED_CACHE_TTL_MS;
+          if (isFresh) {
+            if (activeToken) fetchUnreadCount(activeToken);
+            return;
+          }
+        }
+      }
 
       if (isRefresh) {
         setRefreshing(true);
-      } else if (isSearch) {
+      } else if (isSearch || showedCache) {
         setSearching(true);
       } else if (!hasDataRef.current) {
         setLoading(true);
@@ -157,9 +256,6 @@ export default function FeedScreen() {
       setFetchError(null);
 
       try {
-        const activeToken =
-          options?.overrideToken !== undefined ? options.overrideToken : session?.access_token ?? null;
-
         const profilePayload: Record<string, any> = {
           action: 'list',
           limit: PROFILES_PAGE_SIZE,
@@ -194,16 +290,30 @@ export default function FeedScreen() {
         const newAnnouncements: AnnouncementItem[] = announcementsRes.ok
           ? announcementsRes.json.announcements || []
           : [];
+        const nextHasMoreProfiles = newProfiles.length === PROFILES_PAGE_SIZE;
+        const nextHasMoreAnnouncements = !activeSearch && newAnnouncements.length === ANNOUNCEMENTS_PAGE_SIZE;
 
         setFailedAvatars({});
         setProfiles(newProfiles);
         profilesOffsetRef.current = newProfiles.length;
-        setHasMoreProfiles(newProfiles.length === PROFILES_PAGE_SIZE);
+        setHasMoreProfiles(nextHasMoreProfiles);
 
         if (!activeSearch) {
           setAnnouncements(newAnnouncements);
           announcementsOffsetRef.current = newAnnouncements.length;
-          setHasMoreAnnouncements(newAnnouncements.length === ANNOUNCEMENTS_PAGE_SIZE);
+          setHasMoreAnnouncements(nextHasMoreAnnouncements);
+
+          if (cacheKey) {
+            writeFeedCache(cacheKey, {
+              profiles: newProfiles,
+              announcements: newAnnouncements,
+              hasMoreProfiles: nextHasMoreProfiles,
+              hasMoreAnnouncements: nextHasMoreAnnouncements,
+              profilesOffset: newProfiles.length,
+              announcementsOffset: newAnnouncements.length,
+              savedAt: Date.now(),
+            });
+          }
         } else {
           setAnnouncements([]);
           announcementsOffsetRef.current = 0;
@@ -215,7 +325,9 @@ export default function FeedScreen() {
         }
       } catch (err: any) {
         if (seq !== requestSeqRef.current) return;
-        setFetchError(err.message || 'Impossible de contacter le serveur.');
+        if (!showedCache) {
+          setFetchError(err.message || 'Impossible de contacter le serveur.');
+        }
       } finally {
         if (seq === requestSeqRef.current) {
           setLoading(false);
@@ -224,7 +336,7 @@ export default function FeedScreen() {
         }
       }
     },
-    [selectedCategory, searchQuery, session?.access_token, fetchUnreadCount]
+    [selectedCategory, searchQuery, session?.access_token, session?.user?.id, fetchUnreadCount, applyCachePayload]
   );
 
   const loadMoreFeed = useCallback(async () => {
@@ -311,14 +423,17 @@ export default function FeedScreen() {
 
   const handleLogout = async () => {
     const performLogout = async () => {
+      const previousUserId = session?.user?.id ?? null;
       setSession(null);
+      activeUserIdRef.current = null;
       setUnreadCount(0);
+      await clearUserFeedCache(previousUserId);
       try {
         await AsyncStorage.removeItem(SESSION_STORAGE_KEY);
       } catch {
         // Ignorer
       }
-      loadFeed({ isRefresh: true, overrideToken: null });
+      loadFeed({ isRefresh: true, overrideToken: null, overrideUserId: null });
     };
 
     if (Platform.OS === 'web') {
@@ -338,7 +453,10 @@ export default function FeedScreen() {
   useFocusEffect(
     useCallback(() => {
       syncSessionFromStorage().then((restored) => {
-        loadFeedRef.current({ overrideToken: restored?.access_token ?? null });
+        loadFeedRef.current({
+          overrideToken: restored?.access_token ?? null,
+          overrideUserId: restored?.user?.id ?? null,
+        });
       });
     }, [syncSessionFromStorage])
   );
@@ -395,7 +513,11 @@ export default function FeedScreen() {
   const handleAuthLoginSuccess = async (newSession: AuthSession) => {
     await persistSession(newSession);
     setAuthModalVisible(false);
-    loadFeed({ isRefresh: true, overrideToken: newSession.access_token });
+    loadFeed({
+      isRefresh: true,
+      overrideToken: newSession.access_token,
+      overrideUserId: newSession.user.id,
+    });
 
     if (pendingChatTarget) {
       const target = pendingChatTarget;
@@ -489,12 +611,35 @@ export default function FeedScreen() {
     checkVisibleProfiles();
   }, [profiles, session?.access_token]);
 
+  const updateCurrentCache = useCallback(
+    (nextProfiles: PublicProfile[], nextAnnouncements: AnnouncementItem[]) => {
+      if (searchQuery.trim()) return;
+      const cacheKey = buildCacheKey(session?.user?.id ?? null, selectedCategory);
+      const existing = memoryFeedCache.get(cacheKey);
+      if (!existing) return;
+      writeFeedCache(cacheKey, {
+        ...existing,
+        profiles: nextProfiles,
+        announcements: nextAnnouncements,
+      });
+    },
+    [searchQuery, session?.user?.id, selectedCategory]
+  );
+
   const updateProfile = (profileId: string, update: (p: PublicProfile) => PublicProfile) => {
-    setProfiles((prev) => prev.map((p) => (p.id === profileId ? update(p) : p)));
+    setProfiles((prev) => {
+      const next = prev.map((p) => (p.id === profileId ? update(p) : p));
+      updateCurrentCache(next, announcements);
+      return next;
+    });
   };
 
   const updateAnnouncement = (id: string, update: (a: AnnouncementItem) => AnnouncementItem) => {
-    setAnnouncements((prev) => prev.map((a) => (a.id === id ? update(a) : a)));
+    setAnnouncements((prev) => {
+      const next = prev.map((a) => (a.id === id ? update(a) : a));
+      updateCurrentCache(profiles, next);
+      return next;
+    });
   };
 
   const renderProfileCard = (item: PublicProfile) => (
@@ -514,7 +659,13 @@ export default function FeedScreen() {
       onOpenChat={handleOpenChat}
       onRequireAuth={() => openAuthModal('login', null)}
       onUpdate={updateProfile}
-      onHidden={(id) => setProfiles((prev) => prev.filter((p) => p.id !== id))}
+      onHidden={(id) =>
+        setProfiles((prev) => {
+          const next = prev.filter((p) => p.id !== id);
+          updateCurrentCache(next, announcements);
+          return next;
+        })
+      }
     />
   );
 
@@ -691,6 +842,7 @@ export default function FeedScreen() {
             style={styles.retryButton}
             onPress={() =>
               loadFeed({
+                isRefresh: true,
                 category: selectedCategory,
                 search: searchQuery,
               })
