@@ -20,11 +20,12 @@ import { API_BASE_URL } from '../lib/api';
 
 const ADMIN_KEY_STORAGE = '@meet_admin_secret_key';
 
-type AdminTab = 'accounts' | 'profiles' | 'announcements' | 'pending' | 'search';
+type AdminTab = 'accounts' | 'profiles' | 'announcements' | 'notifications' | 'pending' | 'search';
 type ProfileSubAction = 'star' | 'comment' | 'reply';
 type AnnouncementSubAction = 'like' | 'comment' | 'reply';
 type SelectionMode = 'manual' | 'auto';
 type SearchMode = 'profiles' | 'announcements';
+type NotifTargetScope = 'all' | 'single';
 
 interface AdminAccount {
   id: string;
@@ -43,6 +44,18 @@ interface PendingAnnouncement {
   video_urls: string[];
   link_url: string | null;
   link_title: string | null;
+  created_at: string;
+}
+
+interface SystemNotification {
+  id: string;
+  recipient_id: string | null;
+  category: string;
+  actor_full_name: string | null;
+  title: string;
+  body: string | null;
+  recipient_language: string | null;
+  is_read: boolean;
   created_at: string;
 }
 
@@ -115,6 +128,15 @@ export default function AdminScreen() {
   const [annAdminResults, setAnnAdminResults] = useState<AdminAccount[]>([]);
   const [annSelectedAdmins, setAnnSelectedAdmins] = useState<Record<string, AdminAccount>>({});
   const [annContentText, setAnnContentText] = useState<string>('');
+
+  // Onglet Notifications Système
+  const [notifScope, setNotifScope] = useState<NotifTargetScope>('all');
+  const [notifRecipientId, setNotifRecipientId] = useState<string>('');
+  const [notifActorName, setNotifActorName] = useState<string>('MEET');
+  const [notifTitle, setNotifTitle] = useState<string>('');
+  const [notifBody, setNotifBody] = useState<string>('');
+  const [notifLang, setNotifLang] = useState<string>('');
+  const [systemNotifications, setSystemNotifications] = useState<SystemNotification[]>([]);
 
   // Onglet Pending (créées par les utilisateurs authentifiés)
   const [pendingList, setPendingList] = useState<PendingAnnouncement[]>([]);
@@ -196,6 +218,18 @@ export default function AdminScreen() {
     [callAdminApi]
   );
 
+  const loadSystemNotifications = useCallback(
+    async (keyOverride?: string) => {
+      const { ok, json } = await callAdminApi(
+        { action: 'list_system_notifications', limit: 50, offset: 0 },
+        keyOverride
+      );
+      if (!ok) throw new Error(json.error || 'Impossible de charger les notifications système.');
+      setSystemNotifications(json.notifications || []);
+    },
+    [callAdminApi]
+  );
+
   const handleConnect = async () => {
     const key = adminKey.trim();
     if (!key) return;
@@ -203,6 +237,7 @@ export default function AdminScreen() {
     try {
       await loadAccounts(key, '');
       await loadPending(key);
+      await loadSystemNotifications(key);
       await AsyncStorage.setItem(ADMIN_KEY_STORAGE, key).catch(() => {});
       setAuthenticated(true);
     } catch (err: any) {
@@ -416,6 +451,63 @@ export default function AdminScreen() {
         setAnnContentText('');
         showAlert('Succès', `${json.count} publication(s) effectuée(s).`);
       }
+    } catch (err: any) {
+      showAlert('Erreur', err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // ===== Onglet Notifications Système =====
+  const handleSendSystemNotification = async () => {
+    const title = notifTitle.trim();
+    if (!title) {
+      showAlert('Info', 'Le titre de la notification est requis.');
+      return;
+    }
+    if (notifScope === 'single' && !notifRecipientId.trim()) {
+      showAlert('Info', 'Entrez le recipient_id (user_id) cible.');
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const { ok, json } = await callAdminApi({
+        action: 'send_system_notification',
+        target_scope: notifScope,
+        recipient_id: notifScope === 'single' ? notifRecipientId.trim() : null,
+        actor_full_name: notifActorName.trim() || 'MEET',
+        title,
+        body: notifBody.trim(),
+        recipient_language: notifLang.trim() || null,
+      });
+      if (!ok) throw new Error(json.error || 'Envoi impossible.');
+      setNotifTitle('');
+      setNotifBody('');
+      if (notifScope === 'single') setNotifRecipientId('');
+      await loadSystemNotifications();
+      showAlert(
+        'Succès',
+        notifScope === 'all'
+          ? 'Notification globale envoyée à tous les utilisateurs.'
+          : 'Notification envoyée au destinataire.'
+      );
+    } catch (err: any) {
+      showAlert('Erreur', err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteSystemNotification = async (notificationId: string) => {
+    setBusy(true);
+    try {
+      const { ok, json } = await callAdminApi({
+        action: 'delete_system_notification',
+        notification_id: notificationId,
+      });
+      if (!ok) throw new Error(json.error || 'Suppression impossible.');
+      setSystemNotifications((prev) => prev.filter((n) => n.id !== notificationId));
     } catch (err: any) {
       showAlert('Erreur', err.message);
     } finally {
@@ -702,6 +794,7 @@ export default function AdminScreen() {
             { key: 'accounts', label: 'Comptes' },
             { key: 'profiles', label: 'Profils' },
             { key: 'announcements', label: 'Annonces' },
+            { key: 'notifications', label: 'Notifications' },
             { key: 'pending', label: `Pending (${pendingList.length})` },
             { key: 'search', label: 'Recherche ID' },
           ] as { key: AdminTab; label: string }[]
@@ -978,6 +1071,139 @@ export default function AdminScreen() {
                 </Text>
               )}
             </TouchableOpacity>
+          </View>
+        )}
+
+        {/* ===================== ONGLET NOTIFICATIONS SYSTÈME ===================== */}
+        {activeTab === 'notifications' && (
+          <View style={{ gap: 16 }}>
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>Envoyer une notification système</Text>
+
+              <View style={[styles.row, { marginBottom: 12 }]}>
+                <TouchableOpacity
+                  style={[styles.modeBtn, notifScope === 'all' && styles.modeBtnActive]}
+                  onPress={() => setNotifScope('all')}
+                >
+                  <Text
+                    style={[styles.modeBtnText, notifScope === 'all' && styles.modeBtnTextActive]}
+                  >
+                    Tout le monde
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.modeBtn, notifScope === 'single' && styles.modeBtnActive]}
+                  onPress={() => setNotifScope('single')}
+                >
+                  <Text
+                    style={[
+                      styles.modeBtnText,
+                      notifScope === 'single' && styles.modeBtnTextActive,
+                    ]}
+                  >
+                    Un destinataire
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {notifScope === 'single' && (
+                <TextInput
+                  style={styles.input}
+                  placeholder="recipient_id (UUID du destinataire)"
+                  placeholderTextColor="#64748B"
+                  value={notifRecipientId}
+                  onChangeText={setNotifRecipientId}
+                  autoCapitalize="none"
+                />
+              )}
+
+              <View style={styles.row}>
+                <TextInput
+                  style={[styles.input, { flex: 1 }]}
+                  placeholder="Expéditeur (ex: MEET)"
+                  placeholderTextColor="#64748B"
+                  value={notifActorName}
+                  onChangeText={setNotifActorName}
+                />
+                <TextInput
+                  style={[styles.input, { width: 110 }]}
+                  placeholder="Langue (fr)"
+                  placeholderTextColor="#64748B"
+                  value={notifLang}
+                  onChangeText={setNotifLang}
+                  autoCapitalize="none"
+                />
+              </View>
+
+              <TextInput
+                style={styles.input}
+                placeholder="Titre de la notification"
+                placeholderTextColor="#64748B"
+                value={notifTitle}
+                onChangeText={setNotifTitle}
+              />
+
+              <TextInput
+                style={[styles.input, { minHeight: 90, textAlignVertical: 'top' }]}
+                placeholder="Message / corps de la notification..."
+                placeholderTextColor="#64748B"
+                multiline
+                value={notifBody}
+                onChangeText={setNotifBody}
+              />
+
+              <TouchableOpacity
+                style={styles.primaryBtn}
+                onPress={handleSendSystemNotification}
+                disabled={busy}
+              >
+                {busy ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.primaryBtnText}>
+                    {notifScope === 'all'
+                      ? 'Envoyer à tout le monde'
+                      : 'Envoyer au destinataire'}
+                  </Text>
+                )}
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.card}>
+              <View style={styles.rowBetween}>
+                <Text style={styles.cardTitle}>
+                  Historique ({systemNotifications.length})
+                </Text>
+                <TouchableOpacity onPress={() => loadSystemNotifications()}>
+                  <Text style={styles.linkText}>Actualiser</Text>
+                </TouchableOpacity>
+              </View>
+
+              {systemNotifications.length === 0 ? (
+                <Text style={styles.emptyText}>Aucune notification système envoyée.</Text>
+              ) : (
+                systemNotifications.map((n) => (
+                  <View key={n.id} style={styles.pendingItem}>
+                    <View style={styles.rowBetween}>
+                      <Text style={styles.pendingTitle} numberOfLines={1}>
+                        {n.title}
+                      </Text>
+                      <TouchableOpacity
+                        onPress={() => handleDeleteSystemNotification(n.id)}
+                        disabled={busy}
+                      >
+                        <Ionicons name="trash-outline" size={18} color="#FCA5A5" />
+                      </TouchableOpacity>
+                    </View>
+                    <Text style={styles.pendingMeta}>
+                      {n.recipient_id ? `Ciblée : ${n.recipient_id}` : 'Globale (tous)'}
+                      {n.recipient_language ? ` • ${n.recipient_language}` : ''}
+                    </Text>
+                    {n.body ? <Text style={styles.pendingBody}>{n.body}</Text> : null}
+                  </View>
+                ))
+              )}
+            </View>
           </View>
         )}
 
