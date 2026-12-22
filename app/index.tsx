@@ -240,6 +240,48 @@ function StarRow({
   );
 }
 
+function AnnouncementFullImage({
+  url,
+  onPress,
+}: {
+  url: string;
+  onPress: () => void;
+}) {
+  const [aspectRatio, setAspectRatio] = useState<number>(16 / 9);
+
+  useEffect(() => {
+    let active = true;
+    Image.getSize(
+      url,
+      (width, height) => {
+        if (active && width > 0 && height > 0) {
+          setAspectRatio(width / height);
+        }
+      },
+      () => {
+        // Conserve le ratio par défaut si la taille ne peut pas être récupérée
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, [url]);
+
+  return (
+    <TouchableOpacity
+      activeOpacity={0.92}
+      onPress={onPress}
+      style={styles.announcementImageFrame}
+    >
+      <Image
+        source={{ uri: url }}
+        style={[styles.announcementFullImage, { aspectRatio }]}
+        resizeMode="contain"
+      />
+    </TouchableOpacity>
+  );
+}
+
 export default function IndexScreen() {
   const router = useRouter();
 
@@ -261,6 +303,7 @@ export default function IndexScreen() {
   const [unreadCount, setUnreadCount] = useState<number>(0);
 
   const [expandedProfile, setExpandedProfile] = useState<PublicProfile | null>(null);
+  const [zoomedImageUrl, setZoomedImageUrl] = useState<string | null>(null);
 
   // Modale d'authentification
   const [authModalVisible, setAuthModalVisible] = useState<boolean>(false);
@@ -378,7 +421,7 @@ export default function IndexScreen() {
         setRefreshing(true);
       } else if (isSearch) {
         setSearching(true);
-      } else if (profiles.length === 0) {
+      } else if (profiles.length === 0 && announcements.length === 0) {
         setLoading(true);
       } else {
         setSearching(true);
@@ -454,7 +497,15 @@ export default function IndexScreen() {
         }
       }
     },
-    [selectedCategory, searchQuery, session?.access_token, fetchUnreadCount, callProfilesApi, profiles.length]
+    [
+      selectedCategory,
+      searchQuery,
+      session?.access_token,
+      fetchUnreadCount,
+      callProfilesApi,
+      profiles.length,
+      announcements.length,
+    ]
   );
 
   const loadMoreFeed = useCallback(async () => {
@@ -1361,21 +1412,15 @@ export default function IndexScreen() {
         <Text style={styles.announcementBody}>{ann.content}</Text>
 
         {hasImages && (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={{ marginTop: 12 }}
-            contentContainerStyle={{ gap: 8 }}
-          >
+          <View style={styles.announcementImagesContainer}>
             {ann.image_urls.map((url, idx) => (
-              <Image
+              <AnnouncementFullImage
                 key={`ann-img-${ann.id}-${idx}`}
-                source={{ uri: url }}
-                style={styles.announcementImage}
-                resizeMode="cover"
+                url={url}
+                onPress={() => setZoomedImageUrl(url)}
               />
             ))}
-          </ScrollView>
+          </View>
         )}
 
         {hasVideos && (
@@ -1678,29 +1723,59 @@ export default function IndexScreen() {
                 <Ionicons name="search-outline" size={44} color="#64748B" />
                 <Text style={styles.stateText}>Aucun profil ne correspond à votre recherche.</Text>
               </View>
-            ) : session ? (
-              <View style={[styles.centerState, { width: '100%' }]}>
-                <Ionicons name="checkmark-done-circle-outline" size={56} color="#10B981" />
-                <Text style={styles.allSeenTitle}>Vous avez tout vu !</Text>
-                <Text style={styles.stateText}>
-                  {selectedCategory === 'all'
-                    ? 'Vous avez regardé tous les profils disponibles. De nouveaux profils arrivent bientôt.'
-                    : 'Vous avez regardé tous les profils de cette catégorie. Essayez une autre catégorie ou revenez plus tard.'}
-                </Text>
-                <TouchableOpacity
-                  style={styles.retryButton}
-                  onPress={() =>
-                    loadFeed({ isRefresh: true, category: selectedCategory, search: searchQuery })
-                  }
-                >
-                  <Text style={styles.retryButtonText}>Actualiser</Text>
-                </TouchableOpacity>
-              </View>
             ) : (
-              <View style={[styles.centerState, { width: '100%' }]}>
-                <Ionicons name="people-outline" size={44} color="#64748B" />
-                <Text style={styles.stateText}>Aucun compte public ne correspond à ce filtre.</Text>
-              </View>
+              <>
+                <View style={styles.emptyProfilesBanner}>
+                  {session ? (
+                    <>
+                      <Ionicons name="checkmark-done-circle-outline" size={46} color="#10B981" />
+                      <Text style={styles.allSeenTitle}>Vous avez vu tous les profils !</Text>
+                      <Text style={styles.stateText}>
+                        {selectedCategory === 'all'
+                          ? 'De nouveaux profils arrivent bientôt. En attendant, découvrez les annonces ci-dessous.'
+                          : 'Essayez une autre catégorie ou consultez les annonces ci-dessous.'}
+                      </Text>
+                    </>
+                  ) : (
+                    <>
+                      <Ionicons name="people-outline" size={40} color="#64748B" />
+                      <Text style={styles.stateText}>
+                        Aucun compte public ne correspond à ce filtre.
+                      </Text>
+                    </>
+                  )}
+                  <TouchableOpacity
+                    style={styles.retryButton}
+                    onPress={() =>
+                      loadFeed({ isRefresh: true, category: selectedCategory, search: searchQuery })
+                    }
+                  >
+                    <Text style={styles.retryButtonText}>Actualiser</Text>
+                  </TouchableOpacity>
+                </View>
+
+                {announcements.length > 0 && (
+                  <View style={{ width: '100%' }}>
+                    <View style={styles.announcementsSectionHeader}>
+                      <Ionicons name="megaphone" size={16} color="#F59E0B" />
+                      <Text style={styles.announcementsSectionTitle}>
+                        Annonces ({announcements.length})
+                      </Text>
+                    </View>
+                    {announcements.map((ann) => (
+                      <React.Fragment key={`a-only-${ann.id}`}>
+                        {renderAnnouncementCard(ann)}
+                      </React.Fragment>
+                    ))}
+                  </View>
+                )}
+
+                {loadingMore && (
+                  <View style={{ paddingVertical: 20, alignItems: 'center' }}>
+                    <ActivityIndicator size="small" color="#3B82F6" />
+                  </View>
+                )}
+              </>
             )
           ) : (
             <>
@@ -1734,6 +1809,31 @@ export default function IndexScreen() {
           )}
         </ScrollView>
       )}
+
+      {/* MODALE ZOOM IMAGE ANNONCE */}
+      <Modal
+        visible={Boolean(zoomedImageUrl)}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setZoomedImageUrl(null)}
+      >
+        <View style={styles.zoomOverlay}>
+          <TouchableOpacity
+            style={styles.zoomCloseBtn}
+            onPress={() => setZoomedImageUrl(null)}
+            accessibilityLabel="Fermer l'image"
+          >
+            <Ionicons name="close" size={26} color="#FFFFFF" />
+          </TouchableOpacity>
+          {zoomedImageUrl && (
+            <Image
+              source={{ uri: zoomedImageUrl }}
+              style={styles.zoomImage}
+              resizeMode="contain"
+            />
+          )}
+        </View>
+      </Modal>
 
       {/* MODALE PROFIL AGRANDI */}
       <Modal
@@ -2701,6 +2801,30 @@ const styles = StyleSheet.create({
     marginTop: 12,
     textAlign: 'center',
   },
+  emptyProfilesBanner: {
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 28,
+    paddingHorizontal: 22,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(148, 163, 184, 0.16)',
+  },
+  announcementsSectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 18,
+    paddingTop: 18,
+    paddingBottom: 10,
+  },
+  announcementsSectionTitle: {
+    color: '#FBBF24',
+    fontSize: 14,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+    letterSpacing: 0.7,
+  },
   endOfListBox: {
     width: '100%',
     alignItems: 'center',
@@ -2767,11 +2891,21 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 21,
   },
-  announcementImage: {
-    width: 240,
-    height: 160,
-    borderRadius: 12,
-    backgroundColor: '#0D1B4B',
+  announcementImagesContainer: {
+    marginTop: 14,
+    gap: 12,
+  },
+  announcementImageFrame: {
+    width: '100%',
+    borderRadius: 14,
+    overflow: 'hidden',
+    backgroundColor: '#040918',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.2)',
+  },
+  announcementFullImage: {
+    width: '100%',
+    maxHeight: 520,
   },
   announcementVideoBtn: {
     flexDirection: 'row',
@@ -2806,6 +2940,29 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     flex: 1,
+  },
+  zoomOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(2, 6, 16, 0.96)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 12,
+  },
+  zoomCloseBtn: {
+    position: 'absolute',
+    top: 24,
+    right: 20,
+    zIndex: 10,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  zoomImage: {
+    width: '100%',
+    height: '88%',
   },
   itemHeader: {
     flexDirection: 'row',
