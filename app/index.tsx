@@ -614,16 +614,15 @@ export default function IndexScreen() {
     ]);
   };
 
+  const loadFeedRef = useRef(loadFeed);
+  loadFeedRef.current = loadFeed;
+
   useFocusEffect(
     useCallback(() => {
       syncSessionFromStorage().then((restored) => {
-        loadFeed({
-          overrideToken: restored?.access_token ?? null,
-          category: selectedCategory,
-          search: searchQuery,
-        });
+        loadFeedRef.current({ overrideToken: restored?.access_token ?? null });
       });
-    }, [syncSessionFromStorage, loadFeed, selectedCategory, searchQuery])
+    }, [syncSessionFromStorage])
   );
 
   useEffect(() => {
@@ -631,17 +630,11 @@ export default function IndexScreen() {
       hasMountedRef.current = true;
       return;
     }
-
     const timer = setTimeout(() => {
-      loadFeed({
-        isSearch: true,
-        category: selectedCategory,
-        search: searchQuery,
-      });
+      loadFeedRef.current({ isSearch: true });
     }, SEARCH_DEBOUNCE_MS);
-
     return () => clearTimeout(timer);
-  }, [searchQuery, selectedCategory, loadFeed]);
+  }, [searchQuery, selectedCategory]);
 
   // Intercalage des annonces dans la liste des profils (1 annonce tous les ANNOUNCEMENT_INTERVAL profils)
   const feedEntries = useMemo<FeedEntry[]>(() => {
@@ -1060,17 +1053,49 @@ export default function IndexScreen() {
   };
 
   // ===== Actions Annonces =====
-  const patchAnnouncement = (announcementId: string, patch: Partial<AnnouncementItem>) => {
-    setAnnouncements((prev) =>
-      prev.map((a) => (a.id === announcementId ? { ...a, ...patch } : a))
-    );
-    setAnnouncementTarget((prev) =>
-      prev && prev.id === announcementId ? { ...prev, ...patch } : prev
-    );
+  const openAnnouncementIdRef = useRef<string | null>(null);
+
+  const notifyError = (message: string) => {
+    if (Platform.OS === 'web') window.alert(message);
+    else Alert.alert('Erreur', message);
+  };
+
+  const patchAnnouncement = (id: string, patch: Partial<AnnouncementItem>) => {
+    setAnnouncements((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
+    setAnnouncementTarget((prev) => (prev && prev.id === id ? { ...prev, ...patch } : prev));
+  };
+
+  const bumpAnnouncementComments = (id: string, delta: number) => {
+    const bump = (a: AnnouncementItem) =>
+      a.id === id
+        ? { ...a, comments_count: Math.max(0, (a.comments_count || 0) + delta) }
+        : a;
+    setAnnouncements((prev) => prev.map(bump));
+    setAnnouncementTarget((prev) => (prev ? bump(prev) : prev));
+  };
+
+  const fetchAnnouncementInteractions = async (id: string) => {
+    setLoadingAnnouncementInteractions(true);
+    try {
+      const token = session?.access_token;
+      const [likesRes, commentsRes] = await Promise.all([
+        callProfilesApi({ action: 'list_announcement_likes', announcement_id: id }, token),
+        callProfilesApi({ action: 'list_announcement_comments', announcement_id: id }, token),
+      ]);
+      if (openAnnouncementIdRef.current !== id) return;
+      if (likesRes.ok) setAnnouncementLikesList(likesRes.json.likes || []);
+      if (commentsRes.ok) setAnnouncementCommentsList(commentsRes.json.comments || []);
+      if (!likesRes.ok || !commentsRes.ok) notifyError('Chargement incomplet.');
+    } catch {
+      if (openAnnouncementIdRef.current === id) notifyError('Chargement impossible.');
+    } finally {
+      if (openAnnouncementIdRef.current === id) setLoadingAnnouncementInteractions(false);
+    }
   };
 
   const handleToggleAnnouncementLike = async (ann: AnnouncementItem) => {
     if (!session?.access_token) {
+      setAnnouncementTarget(null);
       openAuthModal('login', null);
       return;
     }
@@ -1083,41 +1108,24 @@ export default function IndexScreen() {
         session.access_token
       );
       if (!ok) throw new Error(json.error || 'Impossible de modifier le like.');
-
       patchAnnouncement(ann.id, {
         liked_by_me: Boolean(json.liked_by_me),
         likes_count: Number(json.likes_count ?? ann.likes_count),
       });
-
-      if (announcementTarget?.id === ann.id && announcementTab === 'likes') {
+      if (openAnnouncementIdRef.current === ann.id && announcementTab === 'likes') {
         fetchAnnouncementInteractions(ann.id);
       }
     } catch (err: any) {
-      Alert.alert('Erreur', err.message || 'Impossible de modifier le like.');
+      notifyError(err.message || 'Impossible de modifier le like.');
     } finally {
       setLikingAnnouncementIds((prev) => ({ ...prev, [ann.id]: false }));
     }
   };
 
-  const fetchAnnouncementInteractions = async (announcementId: string) => {
-    setLoadingAnnouncementInteractions(true);
-    try {
-      const [likesRes, commentsRes] = await Promise.all([
-        callProfilesApi({ action: 'list_announcement_likes', announcement_id: announcementId }),
-        callProfilesApi({ action: 'list_announcement_comments', announcement_id: announcementId }),
-      ]);
-      if (likesRes.ok) setAnnouncementLikesList(likesRes.json.likes || []);
-      if (commentsRes.ok) setAnnouncementCommentsList(commentsRes.json.comments || []);
-    } catch {
-      // Ignorer
-    } finally {
-      setLoadingAnnouncementInteractions(false);
-    }
-  };
-
-  const openAnnouncementModal = (ann: AnnouncementItem, initialTab: 'comments' | 'likes') => {
+  const openAnnouncementModal = (ann: AnnouncementItem, tab: 'comments' | 'likes') => {
+    openAnnouncementIdRef.current = ann.id;
     setAnnouncementTarget(ann);
-    setAnnouncementTab(initialTab);
+    setAnnouncementTab(tab);
     setAnnouncementCommentInput('');
     setAnnouncementReplyTarget(null);
     setAnnouncementLikesList([]);
@@ -1132,51 +1140,37 @@ export default function IndexScreen() {
       openAuthModal('login', null);
       return;
     }
+    const content = announcementCommentInput.trim();
+    if (!content) return;
 
-    const trimmed = announcementCommentInput.trim();
-    if (!trimmed) return;
-
+    const id = announcementTarget.id;
+    const parentId = announcementReplyTarget?.id;
     setSubmittingAnnouncementComment(true);
     try {
-      if (announcementReplyTarget) {
-        const targetCommentId = announcementReplyTarget.id;
-        const { ok, json } = await callProfilesApi(
-          { action: 'add_announcement_reply', comment_id: targetCommentId, content: trimmed },
-          session.access_token
-        );
-        if (!ok) throw new Error(json.error || 'Impossible d’envoyer la réponse.');
+      const { ok, json } = await callProfilesApi(
+        parentId
+          ? { action: 'add_announcement_reply', comment_id: parentId, content }
+          : { action: 'add_announcement_comment', announcement_id: id, content },
+        session.access_token
+      );
+      if (!ok) throw new Error(json.error || 'Envoi impossible.');
 
-        if (json.reply) {
-          setAnnouncementCommentsList((prev) =>
-            prev.map((c) =>
-              c.id === targetCommentId
-                ? { ...c, replies: [...(c.replies || []), json.reply] }
-                : c
-            )
-          );
-        }
-        setAnnouncementReplyTarget(null);
-      } else {
-        const { ok, json } = await callProfilesApi(
-          {
-            action: 'add_announcement_comment',
-            announcement_id: announcementTarget.id,
-            content: trimmed,
-          },
-          session.access_token
-        );
-        if (!ok) throw new Error(json.error || 'Impossible d’envoyer le commentaire.');
+      if (!parentId) bumpAnnouncementComments(id, 1);
+      if (openAnnouncementIdRef.current !== id) return;
 
-        if (json.comment) {
-          setAnnouncementCommentsList((prev) => [...prev, json.comment]);
-        }
-        patchAnnouncement(announcementTarget.id, {
-          comments_count: (announcementTarget.comments_count || 0) + 1,
-        });
+      if (parentId && json.reply) {
+        setAnnouncementCommentsList((prev) =>
+          prev.map((c) =>
+            c.id === parentId ? { ...c, replies: [...(c.replies || []), json.reply] } : c
+          )
+        );
+      } else if (!parentId && json.comment) {
+        setAnnouncementCommentsList((prev) => [...prev, json.comment]);
       }
+      setAnnouncementReplyTarget(null);
       setAnnouncementCommentInput('');
     } catch (err: any) {
-      Alert.alert('Erreur', err.message || 'Impossible de publier le message.');
+      notifyError(err.message || 'Impossible de publier le message.');
     } finally {
       setSubmittingAnnouncementComment(false);
     }
@@ -1184,41 +1178,38 @@ export default function IndexScreen() {
 
   const handleDeleteAnnouncementComment = async (commentId: string) => {
     if (!session?.access_token || !announcementTarget) return;
+    const id = announcementTarget.id;
     try {
-      const { ok } = await callProfilesApi(
+      const { ok, json } = await callProfilesApi(
         { action: 'delete_announcement_comment', comment_id: commentId },
         session.access_token
       );
-      if (ok) {
-        setAnnouncementCommentsList((prev) => prev.filter((c) => c.id !== commentId));
-        patchAnnouncement(announcementTarget.id, {
-          comments_count: Math.max(0, (announcementTarget.comments_count || 0) - 1),
-        });
-        if (announcementReplyTarget?.id === commentId) setAnnouncementReplyTarget(null);
-      }
-    } catch {
-      // Ignorer
+      if (!ok) throw new Error(json.error || 'Suppression impossible.');
+      setAnnouncementCommentsList((prev) => prev.filter((c) => c.id !== commentId));
+      bumpAnnouncementComments(id, -1);
+      if (announcementReplyTarget?.id === commentId) setAnnouncementReplyTarget(null);
+    } catch (err: any) {
+      notifyError(err.message || 'Suppression impossible.');
     }
   };
 
   const handleDeleteAnnouncementReply = async (commentId: string, replyId: string) => {
     if (!session?.access_token) return;
     try {
-      const { ok } = await callProfilesApi(
+      const { ok, json } = await callProfilesApi(
         { action: 'delete_announcement_reply', reply_id: replyId },
         session.access_token
       );
-      if (ok) {
-        setAnnouncementCommentsList((prev) =>
-          prev.map((c) =>
-            c.id === commentId
-              ? { ...c, replies: (c.replies || []).filter((r) => r.id !== replyId) }
-              : c
-          )
-        );
-      }
-    } catch {
-      // Ignorer
+      if (!ok) throw new Error(json.error || 'Suppression impossible.');
+      setAnnouncementCommentsList((prev) =>
+        prev.map((c) =>
+          c.id === commentId
+            ? { ...c, replies: (c.replies || []).filter((r) => r.id !== replyId) }
+            : c
+        )
+      );
+    } catch (err: any) {
+      notifyError(err.message || 'Suppression impossible.');
     }
   };
 
@@ -1409,7 +1400,11 @@ export default function IndexScreen() {
         </View>
 
         <Text style={styles.announcementTitle}>{ann.title}</Text>
-        <Text style={styles.announcementBody}>{ann.content}</Text>
+        <RenderVerifiedLinksText
+          text={ann.content}
+          isAuthorVerified={Boolean(ann.profile_is_verified)}
+          textStyle={styles.announcementBody}
+        />
 
         {hasImages && (
           <View style={styles.announcementImagesContainer}>
@@ -2258,6 +2253,23 @@ export default function IndexScreen() {
                 <Ionicons name="close" size={24} color="#94A3B8" />
               </TouchableOpacity>
             </View>
+
+            {announcementTarget && (
+              <TouchableOpacity
+                style={[styles.statBtn, { marginBottom: 10 }]}
+                disabled={Boolean(likingAnnouncementIds[announcementTarget.id])}
+                onPress={() => handleToggleAnnouncementLike(announcementTarget)}
+              >
+                <Ionicons
+                  name={announcementTarget.liked_by_me ? 'heart' : 'heart-outline'}
+                  size={22}
+                  color={announcementTarget.liked_by_me ? '#EF4444' : '#94A3B8'}
+                />
+                <Text style={styles.statText}>
+                  {announcementTarget.liked_by_me ? 'Retirer mon like' : 'Liker'}
+                </Text>
+              </TouchableOpacity>
+            )}
 
             <View style={styles.tabRow}>
               <TouchableOpacity
