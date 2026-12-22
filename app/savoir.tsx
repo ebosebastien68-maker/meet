@@ -1,6 +1,8 @@
 import React from 'react';
+import { Stack, useRouter } from 'expo-router';
 import {
   Image,
+  Platform,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -9,7 +11,9 @@ import {
   Text,
   View,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+
+// Chemin relatif : ce fichier et image.png sont tous deux dans app/
+const PLATFORM_IMAGE = require('./image.png');
 
 const COLORS = {
   background: '#F6F7FC',
@@ -63,25 +67,30 @@ function SectionTitle({ eyebrow, title, description }: {
 
 export default function MEETPresentation() {
   const router = useRouter();
+  // Dimensions réelles de l’image : aucune bande vide, aucune coupe
+  const source = Image.resolveAssetSource?.(PLATFORM_IMAGE);
+  const imageWidth = source?.width || 674;
+  const imageHeight = source?.height || 1364;
 
   return (
     <SafeAreaView style={styles.safeArea}>
+      <Stack.Screen options={{ headerShown: false }} />
       <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
 
-      <View style={styles.navigationHeader}>
+      <View style={styles.topBar}>
         <Pressable
-          style={styles.backButton}
           onPress={() => router.replace('/profile')}
+          style={({ pressed }) => [styles.backButton, pressed && styles.backButtonPressed]}
           accessibilityRole="button"
           accessibilityLabel="Retour au profil"
-          android_ripple={{ color: '#E8E0FF', borderless: false }}
+          hitSlop={8}
         >
           <Text style={styles.backArrow}>‹</Text>
-          <Text style={styles.backButtonText}>Retour au profil</Text>
+          <Text style={styles.backText}>Profil</Text>
         </Pressable>
         <View style={styles.headerBrand}>
-          <Text style={styles.headerBrandText}>MEET</Text>
-          <Text style={styles.headerBrandCaption}>NOTRE VISION</Text>
+          <Image source={PLATFORM_IMAGE} style={styles.headerLogo} />
+          <Text style={styles.headerName}>MEET</Text>
         </View>
       </View>
 
@@ -91,9 +100,7 @@ export default function MEETPresentation() {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.hero}>
-          <View style={styles.logoMark}>
-            <Text style={styles.logoMarkText}>M</Text>
-          </View>
+          <Image source={PLATFORM_IMAGE} style={styles.heroLogo} accessibilityLabel="Logo MEET" />
           <Text style={styles.brand}>MEET</Text>
           <Text style={styles.tagline}>Là où les objectifs se rencontrent.</Text>
           <Text style={styles.heroText}>
@@ -107,29 +114,12 @@ export default function MEETPresentation() {
           </View>
         </View>
 
-        <View style={styles.platformPreview}>
-          <View style={styles.platformPreviewHeader}>
-            <View style={styles.previewIcon}>
-              <Text style={styles.previewIconText}>◎</Text>
-            </View>
-            <View style={styles.platformPreviewCopy}>
-              <Text style={styles.platformPreviewEyebrow}>DÉCOUVREZ MEET</Text>
-              <Text style={styles.platformPreviewTitle}>Une communauté d'objectifs</Text>
-              <Text style={styles.platformPreviewDescription}>Un aperçu de l'expérience et des profils publiés sur la plateforme.</Text>
-            </View>
-          </View>
-          <View style={styles.platformImageFrame}>
-            <Image
-              source={require('./image.png')}
-              style={styles.platformImage}
-              resizeMode="contain"
-              accessibilityLabel="Capture d'écran de la plateforme MEET présentant des profils classés par objectifs"
-            />
-          </View>
-          <Text style={styles.platformImageCaption}>
-            Des personnes différentes, des objectifs qui peuvent se compléter.
-          </Text>
-        </View>
+        <Image
+          source={PLATFORM_IMAGE}
+          style={[styles.fullImage, { aspectRatio: imageWidth / imageHeight }]}
+          resizeMode="contain"
+          accessibilityLabel="Image complète de la plateforme MEET"
+        />
 
         <View style={styles.introPanel}>
           <Text style={styles.introQuote}>« Ce que tu recherches, quelqu'un d'autre peut peut-être l'apporter. Et ce que tu peux offrir, quelqu'un quelque part en a peut-être besoin. »</Text>
@@ -208,8 +198,8 @@ export default function MEETPresentation() {
             'Méfiez-vous des demandes d’argent urgentes, des promesses irréalistes et des investissements non vérifiés.',
             'Refusez toute pression, menace, exploitation sexuelle ou tentative de traite des êtres humains.',
             'Ne transmettez pas de photos intimes sous la pression et protégez vos informations personnelles.',
-            'En cas de comportement suspect, interrompez l’échange et utilisez les moyens de signalement et de blocage disponibles.' ,
-            'Pour une première rencontre physique, privilégiez un lieu public et informez une personne de confiance.' ,
+            'En cas de comportement suspect, interrompez l’échange et utilisez les moyens de signalement et de blocage disponibles.',
+            'Pour une première rencontre physique, privilégiez un lieu public et informez une personne de confiance.',
           ].map((item, index) => (
             <View key={index} style={styles.safetyItem}>
               <Text style={styles.safetyCheck}>✓</Text>
@@ -231,39 +221,39 @@ export default function MEETPresentation() {
 
         <Text style={styles.footer}>Construisons des relations fondées sur le respect, la confiance et l'entraide.</Text>
       </ScrollView>
+
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: COLORS.background },
-  navigationHeader: {
-    minHeight: 64,
-    paddingHorizontal: 18,
-    paddingVertical: 9,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: COLORS.white,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
+  safeArea: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+    paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0,
   },
+  topBar: { paddingHorizontal: 18, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   backButton: {
-    minHeight: 42,
-    paddingHorizontal: 13,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.purpleSoft,
-    borderRadius: 14,
-    overflow: 'hidden',
+    minHeight: 44,
+    paddingLeft: 14,
+    paddingRight: 18,
+    borderRadius: 22,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.border,
   },
-  backArrow: { color: COLORS.purple, fontSize: 29, lineHeight: 31, fontWeight: '700', marginRight: 7, marginTop: -2 },
-  backButtonText: { color: COLORS.navy, fontSize: 13, fontWeight: '800' },
-  headerBrand: { alignItems: 'flex-end' },
-  headerBrandText: { color: COLORS.navy, fontSize: 17, fontWeight: '900', letterSpacing: 1.5 },
-  headerBrandCaption: { color: COLORS.purple, fontSize: 9, fontWeight: '900', letterSpacing: 1.3, marginTop: 2 },
+  backButtonPressed: { backgroundColor: COLORS.purpleSoft },
+  backArrow: { color: COLORS.purple, fontSize: 28, lineHeight: 30, marginRight: 8 },
+  backText: { color: COLORS.navy, fontSize: 15, fontWeight: '800' },
+  headerBrand: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  headerLogo: { width: 32, height: 32, borderRadius: 16 },
+  headerName: { color: COLORS.navy, fontSize: 16, fontWeight: '900', letterSpacing: 1.5 },
+  heroLogo: { width: 72, height: 72, borderRadius: 36, borderWidth: 2, borderColor: '#C9B5FF', marginBottom: 10 },
+  fullImage: { width: '100%', height: undefined, marginTop: 14 },
   screen: { flex: 1 },
-  content: { padding: 18, paddingBottom: 36 },
+  content: { padding: 18, paddingTop: 6, paddingBottom: 36 },
   hero: {
     backgroundColor: COLORS.navy,
     borderRadius: 26,
@@ -273,45 +263,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     overflow: 'hidden',
   },
-  logoMark: {
-    width: 58,
-    height: 58,
-    borderRadius: 18,
-    backgroundColor: COLORS.purple,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 10,
-  },
-  logoMarkText: { color: COLORS.white, fontSize: 34, fontWeight: '900' },
   brand: { color: COLORS.white, fontSize: 36, fontWeight: '900', letterSpacing: 3 },
   tagline: { color: '#C9B5FF', fontSize: 14, fontWeight: '700', marginTop: 4, textAlign: 'center' },
   heroText: { color: '#E1E6F5', fontSize: 14, lineHeight: 22, textAlign: 'center', marginTop: 18 },
   categoryRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 20 },
   categoryPill: { backgroundColor: '#243054', borderRadius: 30, paddingVertical: 8, paddingHorizontal: 12 },
   categoryText: { color: COLORS.white, fontSize: 12, fontWeight: '700' },
-  platformPreview: {
-    backgroundColor: COLORS.white,
-    borderRadius: 23,
-    padding: 14,
-    marginTop: 18,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    shadowColor: '#172447',
-    shadowOffset: { width: 0, height: 5 },
-    shadowOpacity: 0.07,
-    shadowRadius: 14,
-    elevation: 3,
-  },
-  platformPreviewHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 13 },
-  previewIcon: { width: 44, height: 44, borderRadius: 14, backgroundColor: COLORS.purpleSoft, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
-  previewIconText: { color: COLORS.purple, fontSize: 30, fontWeight: '700', lineHeight: 34 },
-  platformPreviewCopy: { flex: 1 },
-  platformPreviewEyebrow: { color: COLORS.purple, fontSize: 9, fontWeight: '900', letterSpacing: 1.4, marginBottom: 3 },
-  platformPreviewTitle: { color: COLORS.navy, fontSize: 16, lineHeight: 21, fontWeight: '900' },
-  platformPreviewDescription: { color: COLORS.muted, fontSize: 12, lineHeight: 17, marginTop: 3 },
-  platformImageFrame: { backgroundColor: '#080E27', borderRadius: 17, padding: 5, overflow: 'hidden' },
-  platformImage: { width: '100%', aspectRatio: 674 / 1364, borderRadius: 12 },
-  platformImageCaption: { color: COLORS.muted, fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 11, paddingHorizontal: 7 },
   introPanel: { backgroundColor: COLORS.purpleSoft, borderRadius: 20, padding: 20, marginTop: 18, borderWidth: 1, borderColor: '#E4D8FF' },
   introQuote: { color: '#38206D', fontSize: 17, lineHeight: 26, fontWeight: '800' },
   introNote: { color: '#65528C', fontSize: 13, lineHeight: 20, marginTop: 10 },
