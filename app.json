@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "Harmonia",
-    "slug": "Harmonia",
+    "name": "MEET",
+    "slug": "MEET",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -13,14 +13,14 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.harmonia.app"
+      "bundleIdentifier": "com.meet.app"
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#F5F5F5"
       },
-      "package": "com.harmonia.app"
+      "package": "com.meet.app"
     },
     "web": {
       "favicon": "./assets/favicon.png",
