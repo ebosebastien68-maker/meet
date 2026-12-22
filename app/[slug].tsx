@@ -96,6 +96,21 @@ interface SlugComment {
   replies?: SlugReply[];
 }
 
+interface SlugAnnouncement {
+  id: string;
+  profile_id: string;
+  title: string;
+  content: string;
+  image_urls?: string[];
+  video_urls?: string[];
+  link_url?: string | null;
+  link_title?: string | null;
+  likes_count: number;
+  comments_count: number;
+  liked_by_me?: boolean;
+  created_at: string;
+}
+
 interface StoredSession {
   access_token: string;
   refresh_token?: string;
@@ -139,11 +154,7 @@ interface SlugDraft {
   password: string;
 }
 
-type ModalStep =
-  | 'compose'
-  | 'register_step1'
-  | 'register_step2'
-  | 'login';
+type ModalStep = 'compose' | 'register_step1' | 'register_step2' | 'login';
 
 const EMPTY_DRAFT: SlugDraft = {
   text: '',
@@ -289,11 +300,12 @@ export default function PublicSlugProfileScreen() {
   const [recordingSec, setRecordingSec] = useState(0);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
 
-  // Étoiles, liste de ceux qui ont étoilé, commentaires, signalement
   const [starsList, setStarsList] = useState<SlugStarItem[]>([]);
   const [starsLoading, setStarsLoading] = useState(false);
   const [comments, setComments] = useState<SlugComment[]>([]);
   const [commentsLoading, setCommentsLoading] = useState(false);
+  const [announcements, setAnnouncements] = useState<SlugAnnouncement[]>([]);
+  const [announcementsLoading, setAnnouncementsLoading] = useState(false);
   const [commentInput, setCommentInput] = useState('');
   const [replyTarget, setReplyTarget] = useState<SlugComment | null>(null);
   const [submittingComment, setSubmittingComment] = useState(false);
@@ -302,6 +314,7 @@ export default function PublicSlugProfileScreen() {
   const [actionInfo, setActionInfo] = useState<string | null>(null);
   const [reportVisible, setReportVisible] = useState(false);
   const [reportLoading, setReportLoading] = useState(false);
+  const [zoomImageUrl, setZoomImageUrl] = useState<string | null>(null);
 
   const recordingRef = useRef<Audio.Recording | null>(null);
   const soundRef = useRef<Audio.Sound | null>(null);
@@ -1022,7 +1035,6 @@ export default function PublicSlugProfileScreen() {
     }
   };
 
-  // ===== Étoiles, liste des étoiles, commentaires, partage, signalement =====
   const patchProfile = (patch: Partial<SlugProfile>) => {
     setProfile((prev) => (prev ? { ...prev, ...patch } : prev));
   };
@@ -1081,6 +1093,29 @@ export default function PublicSlugProfileScreen() {
         // Ignorer
       } finally {
         setCommentsLoading(false);
+      }
+    },
+    [callApi]
+  );
+
+  const loadAnnouncements = useCallback(
+    async (profileId: string) => {
+      setAnnouncementsLoading(true);
+      try {
+        const { ok, json } = await callApi({
+          action: 'list_announcements',
+          profile_id: profileId,
+        });
+        if (ok) {
+          const list: SlugAnnouncement[] = Array.isArray(json.announcements)
+            ? json.announcements
+            : [];
+          setAnnouncements(list);
+        }
+      } catch {
+        // Ignorer
+      } finally {
+        setAnnouncementsLoading(false);
       }
     },
     [callApi]
@@ -1299,8 +1334,9 @@ export default function PublicSlugProfileScreen() {
     if (profile?.id) {
       loadStars(profile.id);
       loadComments(profile.id);
+      loadAnnouncements(profile.id);
     }
-  }, [profile?.id, loadStars, loadComments]);
+  }, [profile?.id, loadStars, loadComments, loadAnnouncements]);
 
   useEffect(() => {
     if (!profile?.id || !session?.access_token || seenSentRef.current) return;
@@ -1440,7 +1476,93 @@ export default function PublicSlugProfileScreen() {
               </View>
             )}
 
-            {/* Évaluation + liste de ceux qui ont étoilé */}
+            {(announcementsLoading || announcements.length > 0) && (
+              <View style={styles.sectionBlock}>
+                <Text style={styles.sectionTitle}>
+                  Annonces publiées ({announcements.length})
+                </Text>
+
+                {announcementsLoading ? (
+                  <ActivityIndicator color="#3B82F6" style={{ marginVertical: 14 }} />
+                ) : (
+                  announcements.map((item) => (
+                    <View key={item.id} style={styles.announcementCard}>
+                      <Text style={styles.announcementTitle}>{item.title}</Text>
+                      <RenderTextWithVerifiedLinks
+                        text={item.content}
+                        isVerified={profile.is_verified}
+                        textStyle={styles.announcementBody}
+                      />
+
+                      {Array.isArray(item.image_urls) && item.image_urls.length > 0 && (
+                        <View style={styles.announcementImagesWrap}>
+                          {item.image_urls.map((imgUrl, idx) => (
+                            <TouchableOpacity
+                              key={`${item.id}-img-${idx}`}
+                              activeOpacity={0.9}
+                              style={styles.announcementImageFrame}
+                              onPress={() => setZoomImageUrl(imgUrl)}
+                            >
+                              <Image
+                                source={{ uri: imgUrl }}
+                                style={styles.announcementImageFull}
+                                resizeMode="contain"
+                              />
+                            </TouchableOpacity>
+                          ))}
+                        </View>
+                      )}
+
+                      {Array.isArray(item.video_urls) && item.video_urls.length > 0 && (
+                        <View style={styles.announcementVideosWrap}>
+                          {item.video_urls.map((vidUrl, idx) => (
+                            <TouchableOpacity
+                              key={`${item.id}-vid-${idx}`}
+                              style={styles.announcementVideoBtn}
+                              onPress={() => Linking.openURL(vidUrl).catch(() => {})}
+                            >
+                              <Ionicons name="play-circle" size={20} color="#93C5FD" />
+                              <Text style={styles.announcementVideoText}>
+                                Lire la vidéo {item.video_urls!.length > 1 ? idx + 1 : ''}
+                              </Text>
+                            </TouchableOpacity>
+                          ))}
+                        </View>
+                      )}
+
+                      {item.link_url ? (
+                        <TouchableOpacity
+                          style={styles.announcementLinkRow}
+                          onPress={() => Linking.openURL(item.link_url!).catch(() => {})}
+                        >
+                          <Ionicons name="link-outline" size={16} color="#60A5FA" />
+                          <Text style={styles.link} numberOfLines={1}>
+                            {item.link_title || item.link_url}
+                          </Text>
+                        </TouchableOpacity>
+                      ) : null}
+
+                      <View style={styles.announcementFooter}>
+                        <View style={styles.announcementStat}>
+                          <Ionicons
+                            name={item.liked_by_me ? 'heart' : 'heart-outline'}
+                            size={16}
+                            color={item.liked_by_me ? '#EC4899' : '#94A3B8'}
+                          />
+                          <Text style={styles.metaText}>{item.likes_count}</Text>
+                        </View>
+                        <View style={styles.announcementStat}>
+                          <Ionicons name="chatbubble-outline" size={15} color="#94A3B8" />
+                          <Text style={styles.metaText}>{item.comments_count}</Text>
+                        </View>
+                        <Text style={styles.metaText}>{formatDate(item.created_at)}</Text>
+                      </View>
+                    </View>
+                  ))
+                )}
+              </View>
+            )}
+
             <View style={styles.sectionBlock}>
               <Text style={styles.sectionTitle}>Évaluation</Text>
 
@@ -1521,7 +1643,6 @@ export default function PublicSlugProfileScreen() {
               </View>
             </View>
 
-            {/* Commentaires */}
             <View style={styles.sectionBlock}>
               <Text style={styles.sectionTitle}>
                 Commentaires ({profile.comments_count ?? comments.length})
@@ -1691,6 +1812,29 @@ export default function PublicSlugProfileScreen() {
           <Text style={styles.primaryBtnText}>Envoyer un message</Text>
         </TouchableOpacity>
       </View>
+
+      <Modal
+        visible={Boolean(zoomImageUrl)}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setZoomImageUrl(null)}
+      >
+        <View style={styles.zoomOverlay}>
+          <TouchableOpacity
+            style={styles.zoomCloseBtn}
+            onPress={() => setZoomImageUrl(null)}
+          >
+            <Ionicons name="close" size={28} color="#FFFFFF" />
+          </TouchableOpacity>
+          {zoomImageUrl ? (
+            <Image
+              source={{ uri: zoomImageUrl }}
+              style={styles.zoomImage}
+              resizeMode="contain"
+            />
+          ) : null}
+        </View>
+      </Modal>
 
       <Modal
         visible={modalVisible}
@@ -2243,6 +2387,109 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     marginBottom: 8,
+  },
+
+  announcementCard: {
+    backgroundColor: '#0D1B4B',
+    borderWidth: 1,
+    borderColor: 'rgba(59, 130, 246, 0.25)',
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 14,
+  },
+  announcementTitle: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '800',
+    marginBottom: 8,
+  },
+  announcementBody: {
+    color: '#E2E8F0',
+    fontSize: 15,
+    lineHeight: 22,
+    marginBottom: 12,
+  },
+  announcementImagesWrap: {
+    gap: 10,
+    marginBottom: 12,
+  },
+  announcementImageFrame: {
+    width: '100%',
+    height: 300,
+    borderRadius: 12,
+    backgroundColor: '#070E26',
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.2)',
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  announcementImageFull: {
+    width: '100%',
+    height: '100%',
+  },
+  announcementVideosWrap: {
+    gap: 8,
+    marginBottom: 12,
+  },
+  announcementVideoBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderRadius: 10,
+    backgroundColor: 'rgba(59, 130, 246, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(59, 130, 246, 0.35)',
+  },
+  announcementVideoText: {
+    color: '#93C5FD',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  announcementLinkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 10,
+  },
+  announcementFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(148, 163, 184, 0.12)',
+  },
+  announcementStat: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+
+  zoomOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(3, 7, 18, 0.96)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 16,
+  },
+  zoomCloseBtn: {
+    position: 'absolute',
+    top: 44,
+    right: 20,
+    zIndex: 10,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  zoomImage: {
+    width: '100%',
+    height: '85%',
   },
 
   ratingRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 18 },
