@@ -120,6 +120,12 @@ export function notifyInfo(title: string, message: string) {
   else Alert.alert(title, message);
 }
 
+function isRecentProfile(createdAt: string): boolean {
+  const ts = new Date(createdAt).getTime();
+  if (Number.isNaN(ts)) return false;
+  return Date.now() - ts < 7 * 24 * 60 * 60 * 1000;
+}
+
 const URL_SPLIT_REGEX = /(https?:\/\/[^\s]+|www\.[^\s]+)/gi;
 const URL_TEST_REGEX = /^(https?:\/\/|www\.)/i;
 
@@ -502,17 +508,17 @@ export default function ProfileCard({
     }
   };
 
-    const cat = item.objective_category ? CATEGORY_CONFIG[item.objective_category] : null;
-    const initials = item.full_name
-      .split(' ')
-      .map((part) => part[0])
-      .join('')
-      .slice(0, 2)
-      .toUpperCase();
-    const showAvatarImage = Boolean(item.avatar_url && !failedAvatars[item.id]);
-    const isNew = isRecentProfile(item.created_at);
-    const accent = cat?.color ?? '#3B82F6';
-    const totalStars = Number(item.stars_sum ?? 0);
+  const cat = item.objective_category ? CATEGORY_CONFIG[item.objective_category] : null;
+  const initials = item.full_name
+    .split(' ')
+    .map((part) => part[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+  const showAvatarImage = Boolean(item.avatar_url && !avatarFailed);
+  const isNew = isRecentProfile(item.created_at);
+  const accent = cat?.color ?? '#3B82F6';
+  const totalStars = Number(item.stars_sum ?? 0);
 
   const expandedCat = expandedProfile?.objective_category
     ? CATEGORY_CONFIG[expandedProfile.objective_category]
