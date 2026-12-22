@@ -16,6 +16,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   Share,
+  Alert,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
@@ -94,6 +95,37 @@ interface SlugComment {
   full_name?: string | null;
   is_verified?: boolean;
   replies?: SlugReply[];
+}
+
+interface AnnouncementLikeItem {
+  id: string;
+  announcement_id: string;
+  author_id: string;
+  full_name: string;
+  created_at: string;
+  user?: SlugUser | null;
+}
+
+interface AnnouncementReplyItem {
+  id: string;
+  comment_id: string;
+  author_id?: string;
+  full_name?: string;
+  content: string;
+  created_at: string;
+  updated_at?: string;
+  user?: SlugUser | null;
+}
+
+interface AnnouncementCommentItem {
+  id: string;
+  announcement_id?: string;
+  author_id?: string;
+  full_name?: string;
+  content: string;
+  created_at: string;
+  user?: SlugUser | null;
+  replies?: AnnouncementReplyItem[];
 }
 
 interface SlugAnnouncement {
@@ -316,10 +348,27 @@ export default function PublicSlugProfileScreen() {
   const [reportLoading, setReportLoading] = useState(false);
   const [zoomImageUrl, setZoomImageUrl] = useState<string | null>(null);
 
+  // Modale interactions annonce (likes, commentaires & réponses)
+  const [announcementTarget, setAnnouncementTarget] = useState<SlugAnnouncement | null>(null);
+  const [announcementTab, setAnnouncementTab] = useState<'comments' | 'likes'>('comments');
+  const [loadingAnnouncementInteractions, setLoadingAnnouncementInteractions] = useState(false);
+  const [announcementLikesList, setAnnouncementLikesList] = useState<AnnouncementLikeItem[]>([]);
+  const [announcementCommentsList, setAnnouncementCommentsList] = useState<AnnouncementCommentItem[]>([]);
+  const [announcementCommentInput, setAnnouncementCommentInput] = useState('');
+  const [submittingAnnouncementComment, setSubmittingAnnouncementComment] = useState(false);
+  const [announcementReplyTarget, setAnnouncementReplyTarget] = useState<AnnouncementCommentItem | null>(null);
+  const [likingAnnouncementIds, setLikingAnnouncementIds] = useState<Record<string, boolean>>({});
+  const openAnnouncementIdRef = useRef<string | null>(null);
+
   const recordingRef = useRef<Audio.Recording | null>(null);
   const soundRef = useRef<Audio.Sound | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const seenSentRef = useRef(false);
+
+  const notifyError = (message: string) => {
+    if (Platform.OS === 'web') window.alert(message);
+    else Alert.alert('Erreur', message);
+  };
 
   const draftKey = profile?.id
     ? `${DRAFT_STORAGE_PREFIX}${profile.id}`
@@ -1099,13 +1148,16 @@ export default function PublicSlugProfileScreen() {
   );
 
   const loadAnnouncements = useCallback(
-    async (profileId: string) => {
+    async (profileId: string, token?: string | null) => {
       setAnnouncementsLoading(true);
       try {
-        const { ok, json } = await callApi({
-          action: 'list_announcements',
-          profile_id: profileId,
-        });
+        const { ok, json } = await callApi(
+          {
+            action: 'list_announcements',
+            profile_id: profileId,
+          },
+          token
+        );
         if (ok) {
           const list: SlugAnnouncement[] = Array.isArray(json.announcements)
             ? json.announcements
@@ -1120,6 +1172,159 @@ export default function PublicSlugProfileScreen() {
     },
     [callApi]
   );
+
+  // ===== Actions Annonces (likes, commentaires & réponses) =====
+  const patchAnnouncement = (id: string, patch: Partial<SlugAnnouncement>) => {
+    setAnnouncements((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
+    setAnnouncementTarget((prev) => (prev && prev.id === id ? { ...prev, ...patch } : prev));
+  };
+
+  const bumpAnnouncementComments = (id: string, delta: number) => {
+    const bump = (a: SlugAnnouncement) =>
+      a.id === id
+        ? { ...a, comments_count: Math.max(0, (a.comments_count || 0) + delta) }
+        : a;
+    setAnnouncements((prev) => prev.map(bump));
+    setAnnouncementTarget((prev) => (prev ? bump(prev) : prev));
+  };
+
+  const fetchAnnouncementInteractions = async (id: string) => {
+    setLoadingAnnouncementInteractions(true);
+    try {
+      const token = session?.access_token;
+      const [likesRes, commentsRes] = await Promise.all([
+        callApi({ action: 'list_announcement_likes', announcement_id: id }, token),
+        callApi({ action: 'list_announcement_comments', announcement_id: id }, token),
+      ]);
+      if (openAnnouncementIdRef.current !== id) return;
+      if (likesRes.ok) setAnnouncementLikesList(likesRes.json.likes || []);
+      if (commentsRes.ok) setAnnouncementCommentsList(commentsRes.json.comments || []);
+      if (!likesRes.ok || !commentsRes.ok) notifyError('Chargement incomplet.');
+    } catch {
+      if (openAnnouncementIdRef.current === id) notifyError('Chargement impossible.');
+    } finally {
+      if (openAnnouncementIdRef.current === id) setLoadingAnnouncementInteractions(false);
+    }
+  };
+
+  const handleToggleAnnouncementLike = async (ann: SlugAnnouncement) => {
+    if (!session?.access_token) {
+      openLoginForInteraction();
+      return;
+    }
+    if (likingAnnouncementIds[ann.id]) return;
+
+    setLikingAnnouncementIds((prev) => ({ ...prev, [ann.id]: true }));
+    try {
+      const { ok, json } = await callApi(
+        { action: 'toggle_announcement_like', announcement_id: ann.id },
+        session.access_token
+      );
+      if (!ok) throw new Error(json.error || 'Impossible de modifier le like.');
+      patchAnnouncement(ann.id, {
+        liked_by_me: Boolean(json.liked_by_me),
+        likes_count: Number(json.likes_count ?? ann.likes_count),
+      });
+      if (openAnnouncementIdRef.current === ann.id && announcementTab === 'likes') {
+        fetchAnnouncementInteractions(ann.id);
+      }
+    } catch (err: any) {
+      notifyError(err.message || 'Impossible de modifier le like.');
+    } finally {
+      setLikingAnnouncementIds((prev) => ({ ...prev, [ann.id]: false }));
+    }
+  };
+
+  const openAnnouncementModal = (ann: SlugAnnouncement, tab: 'comments' | 'likes') => {
+    openAnnouncementIdRef.current = ann.id;
+    setAnnouncementTarget(ann);
+    setAnnouncementTab(tab);
+    setAnnouncementCommentInput('');
+    setAnnouncementReplyTarget(null);
+    setAnnouncementLikesList([]);
+    setAnnouncementCommentsList([]);
+    fetchAnnouncementInteractions(ann.id);
+  };
+
+  const handleSendAnnouncementComment = async () => {
+    if (!announcementTarget) return;
+    if (!session?.access_token) {
+      setAnnouncementTarget(null);
+      openLoginForInteraction();
+      return;
+    }
+    const content = announcementCommentInput.trim();
+    if (!content) return;
+
+    const id = announcementTarget.id;
+    const parentId = announcementReplyTarget?.id;
+    setSubmittingAnnouncementComment(true);
+    try {
+      const { ok, json } = await callApi(
+        parentId
+          ? { action: 'add_announcement_reply', comment_id: parentId, content }
+          : { action: 'add_announcement_comment', announcement_id: id, content },
+        session.access_token
+      );
+      if (!ok) throw new Error(json.error || 'Envoi impossible.');
+
+      if (!parentId) bumpAnnouncementComments(id, 1);
+      if (openAnnouncementIdRef.current !== id) return;
+
+      if (parentId && json.reply) {
+        setAnnouncementCommentsList((prev) =>
+          prev.map((c) =>
+            c.id === parentId ? { ...c, replies: [...(c.replies || []), json.reply] } : c
+          )
+        );
+      } else if (!parentId && json.comment) {
+        setAnnouncementCommentsList((prev) => [...prev, json.comment]);
+      }
+      setAnnouncementReplyTarget(null);
+      setAnnouncementCommentInput('');
+    } catch (err: any) {
+      notifyError(err.message || 'Impossible de publier le message.');
+    } finally {
+      setSubmittingAnnouncementComment(false);
+    }
+  };
+
+  const handleDeleteAnnouncementComment = async (commentId: string) => {
+    if (!session?.access_token || !announcementTarget) return;
+    const id = announcementTarget.id;
+    try {
+      const { ok, json } = await callApi(
+        { action: 'delete_announcement_comment', comment_id: commentId },
+        session.access_token
+      );
+      if (!ok) throw new Error(json.error || 'Suppression impossible.');
+      setAnnouncementCommentsList((prev) => prev.filter((c) => c.id !== commentId));
+      bumpAnnouncementComments(id, -1);
+      if (announcementReplyTarget?.id === commentId) setAnnouncementReplyTarget(null);
+    } catch (err: any) {
+      notifyError(err.message || 'Suppression impossible.');
+    }
+  };
+
+  const handleDeleteAnnouncementReply = async (commentId: string, replyId: string) => {
+    if (!session?.access_token) return;
+    try {
+      const { ok, json } = await callApi(
+        { action: 'delete_announcement_reply', reply_id: replyId },
+        session.access_token
+      );
+      if (!ok) throw new Error(json.error || 'Suppression impossible.');
+      setAnnouncementCommentsList((prev) =>
+        prev.map((c) =>
+          c.id === commentId
+            ? { ...c, replies: (c.replies || []).filter((r) => r.id !== replyId) }
+            : c
+        )
+      );
+    } catch (err: any) {
+      notifyError(err.message || 'Suppression impossible.');
+    }
+  };
 
   const handleSetStar = async (stars: number) => {
     if (!profile) return;
@@ -1334,9 +1539,9 @@ export default function PublicSlugProfileScreen() {
     if (profile?.id) {
       loadStars(profile.id);
       loadComments(profile.id);
-      loadAnnouncements(profile.id);
+      loadAnnouncements(profile.id, session?.access_token);
     }
-  }, [profile?.id, loadStars, loadComments, loadAnnouncements]);
+  }, [profile?.id, session?.access_token, loadStars, loadComments, loadAnnouncements]);
 
   useEffect(() => {
     if (!profile?.id || !session?.access_token || seenSentRef.current) return;
@@ -1383,6 +1588,7 @@ export default function PublicSlugProfileScreen() {
     .slice(0, 2)
     .toUpperCase();
   const starsCount = profile.stars_count || 0;
+  const myUserId = session?.user?.id;
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -1543,19 +1749,40 @@ export default function PublicSlugProfileScreen() {
                       ) : null}
 
                       <View style={styles.announcementFooter}>
-                        <View style={styles.announcementStat}>
+                        <TouchableOpacity
+                          style={styles.announcementStatBtn}
+                          accessibilityLabel="Liker l'annonce"
+                          onPress={() => handleToggleAnnouncementLike(item)}
+                          disabled={Boolean(likingAnnouncementIds[item.id])}
+                        >
                           <Ionicons
                             name={item.liked_by_me ? 'heart' : 'heart-outline'}
-                            size={16}
-                            color={item.liked_by_me ? '#EC4899' : '#94A3B8'}
+                            size={18}
+                            color={item.liked_by_me ? '#EF4444' : '#94A3B8'}
                           />
-                          <Text style={styles.metaText}>{item.likes_count}</Text>
-                        </View>
-                        <View style={styles.announcementStat}>
-                          <Ionicons name="chatbubble-outline" size={15} color="#94A3B8" />
-                          <Text style={styles.metaText}>{item.comments_count}</Text>
-                        </View>
-                        <Text style={styles.metaText}>{formatDate(item.created_at)}</Text>
+                          <Text style={styles.statTextInline}>{item.likes_count || 0}</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          style={styles.announcementStatBtn}
+                          accessibilityLabel="Voir les likes"
+                          onPress={() => openAnnouncementModal(item, 'likes')}
+                        >
+                          <Text style={styles.statSubText}>Likes</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          style={styles.announcementStatBtn}
+                          accessibilityLabel="Commentaires de l'annonce"
+                          onPress={() => openAnnouncementModal(item, 'comments')}
+                        >
+                          <Ionicons name="chatbubble-outline" size={17} color="#94A3B8" />
+                          <Text style={styles.statTextInline}>{item.comments_count || 0}</Text>
+                        </TouchableOpacity>
+
+                        <Text style={[styles.metaText, { marginLeft: 'auto', marginTop: 0 }]}>
+                          {formatDate(item.created_at)}
+                        </Text>
                       </View>
                     </View>
                   ))
@@ -1834,6 +2061,263 @@ export default function PublicSlugProfileScreen() {
             />
           ) : null}
         </View>
+      </Modal>
+
+      {/* MODALE LIKES & COMMENTAIRES D'ANNONCE */}
+      <Modal
+        visible={Boolean(announcementTarget)}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setAnnouncementTarget(null)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.modalOverlay}
+        >
+          <View style={[styles.modalCard, { maxHeight: '85%' }]}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle} numberOfLines={1}>
+                {announcementTarget?.title || 'Annonce'}
+              </Text>
+              <TouchableOpacity onPress={() => setAnnouncementTarget(null)}>
+                <Ionicons name="close" size={24} color="#94A3B8" />
+              </TouchableOpacity>
+            </View>
+
+            {announcementTarget && (
+              <TouchableOpacity
+                style={[styles.announcementStatBtn, { marginBottom: 10, alignSelf: 'flex-start' }]}
+                disabled={Boolean(likingAnnouncementIds[announcementTarget.id])}
+                onPress={() => handleToggleAnnouncementLike(announcementTarget)}
+              >
+                <Ionicons
+                  name={announcementTarget.liked_by_me ? 'heart' : 'heart-outline'}
+                  size={22}
+                  color={announcementTarget.liked_by_me ? '#EF4444' : '#94A3B8'}
+                />
+                <Text style={styles.statTextInline}>
+                  {announcementTarget.liked_by_me ? 'Retirer mon like' : 'Liker'}
+                </Text>
+              </TouchableOpacity>
+            )}
+
+            <View style={styles.tabRow}>
+              <TouchableOpacity
+                style={[styles.tabBtn, announcementTab === 'comments' && styles.tabBtnActive]}
+                onPress={() => setAnnouncementTab('comments')}
+              >
+                <Text
+                  style={[
+                    styles.tabBtnText,
+                    announcementTab === 'comments' && styles.tabBtnTextActive,
+                  ]}
+                >
+                  Commentaires ({announcementTarget?.comments_count || 0})
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.tabBtn, announcementTab === 'likes' && styles.tabBtnActive]}
+                onPress={() => setAnnouncementTab('likes')}
+              >
+                <Text
+                  style={[
+                    styles.tabBtnText,
+                    announcementTab === 'likes' && styles.tabBtnTextActive,
+                  ]}
+                >
+                  Likes ({announcementTarget?.likes_count || 0})
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {loadingAnnouncementInteractions ? (
+              <View style={{ paddingVertical: 36, alignItems: 'center' }}>
+                <ActivityIndicator color="#3B82F6" />
+              </View>
+            ) : announcementTab === 'likes' ? (
+              <ScrollView style={{ maxHeight: 380 }}>
+                {announcementLikesList.length === 0 ? (
+                  <Text style={styles.emptyInteractionText}>Aucun like pour le moment.</Text>
+                ) : (
+                  announcementLikesList.map((row) => {
+                    const displayName = row.user?.full_name || row.full_name || 'Utilisateur';
+                    return (
+                      <View key={row.id} style={styles.interactionRow}>
+                        <View style={styles.cmAvatar}>
+                          <Text style={styles.cmAvatarText}>
+                            {displayName.slice(0, 1).toUpperCase()}
+                          </Text>
+                        </View>
+                        <Text style={[styles.cmAuthor, { flex: 1 }]} numberOfLines={1}>
+                          {displayName}
+                        </Text>
+                        {row.user?.is_verified && (
+                          <Ionicons
+                            name="checkmark-circle"
+                            size={16}
+                            color="#3B82F6"
+                            style={{ marginRight: 8 }}
+                          />
+                        )}
+                        <Ionicons name="heart" size={16} color="#EF4444" />
+                      </View>
+                    );
+                  })
+                )}
+              </ScrollView>
+            ) : (
+              <>
+                <ScrollView style={{ maxHeight: 320 }}>
+                  {announcementCommentsList.length === 0 ? (
+                    <Text style={styles.emptyInteractionText}>
+                      Aucun commentaire sur cette annonce.
+                    </Text>
+                  ) : (
+                    announcementCommentsList.map((c) => {
+                      const isVerifiedAuthor = Boolean(c.user?.is_verified);
+                      const authorId = c.user?.id || c.author_id;
+                      const displayName = c.user?.full_name || c.full_name || 'Utilisateur';
+                      const isOwnComment = Boolean(myUserId && myUserId === authorId);
+                      return (
+                        <View key={c.id} style={styles.commentItem}>
+                          <View style={styles.commentHeader}>
+                            <View style={styles.cmAvatar}>
+                              <Text style={styles.cmAvatarText}>
+                                {displayName.slice(0, 1).toUpperCase()}
+                              </Text>
+                            </View>
+
+                            <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}>
+                              <Text style={styles.cmAuthor}>{displayName}</Text>
+                              {isVerifiedAuthor && (
+                                <Ionicons
+                                  name="checkmark-circle"
+                                  size={15}
+                                  color="#3B82F6"
+                                  style={{ marginLeft: 5 }}
+                                />
+                              )}
+                            </View>
+
+                            {isOwnComment && (
+                              <TouchableOpacity
+                                onPress={() => handleDeleteAnnouncementComment(c.id)}
+                              >
+                                <Ionicons name="trash-outline" size={16} color="#EF4444" />
+                              </TouchableOpacity>
+                            )}
+                          </View>
+
+                          <RenderTextWithVerifiedLinks
+                            text={c.content}
+                            isVerified={isVerifiedAuthor}
+                            textStyle={styles.cmBody}
+                          />
+
+                          {session && (
+                            <TouchableOpacity
+                              style={styles.cmReplyBtn}
+                              onPress={() => setAnnouncementReplyTarget(c)}
+                            >
+                              <Text style={styles.cmReplyBtnText}>Répondre</Text>
+                            </TouchableOpacity>
+                          )}
+
+                          {(c.replies || []).map((r) => {
+                            const replyVerified = Boolean(r.user?.is_verified);
+                            const replyAuthorId = r.user?.id || r.author_id;
+                            const replyName = r.user?.full_name || r.full_name || 'Utilisateur';
+                            const isOwnReply = Boolean(myUserId && myUserId === replyAuthorId);
+                            return (
+                              <View key={r.id} style={styles.cmReplyItem}>
+                                <View
+                                  style={{
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    marginBottom: 4,
+                                  }}
+                                >
+                                  <View
+                                    style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}
+                                  >
+                                    <Text style={styles.cmReplyAuthor}>{replyName}</Text>
+                                    {replyVerified && (
+                                      <Ionicons
+                                        name="checkmark-circle"
+                                        size={14}
+                                        color="#3B82F6"
+                                        style={{ marginLeft: 4 }}
+                                      />
+                                    )}
+                                  </View>
+                                  {isOwnReply && (
+                                    <TouchableOpacity
+                                      onPress={() => handleDeleteAnnouncementReply(c.id, r.id)}
+                                    >
+                                      <Ionicons name="trash-outline" size={15} color="#EF4444" />
+                                    </TouchableOpacity>
+                                  )}
+                                </View>
+                                <RenderTextWithVerifiedLinks
+                                  text={r.content}
+                                  isVerified={replyVerified}
+                                  textStyle={styles.cmBody}
+                                />
+                              </View>
+                            );
+                          })}
+                        </View>
+                      );
+                    })
+                  )}
+                </ScrollView>
+
+                <View>
+                  {announcementReplyTarget && (
+                    <View style={styles.cmReplyChip}>
+                      <Text style={styles.cmReplyChipText} numberOfLines={1}>
+                        Réponse à{' '}
+                        {announcementReplyTarget.user?.full_name ||
+                          announcementReplyTarget.full_name ||
+                          'Utilisateur'}
+                      </Text>
+                      <TouchableOpacity onPress={() => setAnnouncementReplyTarget(null)}>
+                        <Ionicons name="close-circle" size={18} color="#94A3B8" />
+                      </TouchableOpacity>
+                    </View>
+                  )}
+                  <View style={styles.cmComposer}>
+                    <TextInput
+                      style={styles.cmInput}
+                      placeholder={
+                        announcementReplyTarget
+                          ? 'Écrire une réponse...'
+                          : 'Écrire un commentaire...'
+                      }
+                      placeholderTextColor="#64748B"
+                      value={announcementCommentInput}
+                      onChangeText={setAnnouncementCommentInput}
+                      multiline
+                    />
+                    <TouchableOpacity
+                      style={styles.cmSendBtn}
+                      onPress={handleSendAnnouncementComment}
+                      disabled={submittingAnnouncementComment}
+                    >
+                      {submittingAnnouncementComment ? (
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                      ) : (
+                        <Ionicons name="send" size={18} color="#FFFFFF" />
+                      )}
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              </>
+            )}
+          </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       <Modal
@@ -2462,10 +2946,21 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: 'rgba(148, 163, 184, 0.12)',
   },
-  announcementStat: {
+  announcementStatBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
+    paddingVertical: 4,
+  },
+  statTextInline: {
+    color: '#94A3B8',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  statSubText: {
+    color: '#93C5FD',
+    fontSize: 13,
+    fontWeight: '600',
   },
 
   zoomOverlay: {
@@ -2627,6 +3122,89 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 10,
+  },
+
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(3, 7, 18, 0.82)',
+    justifyContent: 'center',
+    padding: 16,
+  },
+  modalCard: {
+    backgroundColor: '#0D1B4B',
+    borderRadius: 20,
+    padding: 20,
+    maxHeight: '90%',
+    maxWidth: 480,
+    width: '100%',
+    alignSelf: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(59, 130, 246, 0.35)',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 14,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    flex: 1,
+    paddingRight: 8,
+  },
+  tabRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 14,
+  },
+  tabBtn: {
+    flex: 1,
+    paddingVertical: 9,
+    borderRadius: 10,
+    backgroundColor: '#070E26',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.2)',
+  },
+  tabBtnActive: {
+    backgroundColor: 'rgba(59, 130, 246, 0.22)',
+    borderColor: '#3B82F6',
+  },
+  tabBtnText: {
+    color: '#94A3B8',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  tabBtnTextActive: {
+    color: '#FFFFFF',
+  },
+  emptyInteractionText: {
+    color: '#94A3B8',
+    fontSize: 13,
+    textAlign: 'center',
+    paddingVertical: 24,
+  },
+  interactionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.06)',
+  },
+  commentItem: {
+    backgroundColor: 'rgba(7, 14, 38, 0.7)',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.06)',
+  },
+  commentHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 6,
   },
 
   reportOverlay: {
