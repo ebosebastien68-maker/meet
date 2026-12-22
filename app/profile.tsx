@@ -1215,6 +1215,35 @@ export default function ProfileScreen() {
                     </Text>
                   </View>
                 )}
+
+                <View style={styles.quickNavRow}>
+                  <TouchableOpacity
+                    style={styles.quickNavBtnBoost}
+                    activeOpacity={0.85}
+                    onPress={() => router.push('/boost' as any)}
+                  >
+                    <Ionicons name="rocket-outline" size={17} color="#FCD34D" />
+                    <Text style={styles.quickNavTextBoost}>Booster mon profil</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={styles.quickNavBtnVerify}
+                    activeOpacity={0.85}
+                    onPress={() => router.push('/veri' as any)}
+                  >
+                    <Ionicons name="checkmark-circle-outline" size={17} color="#60A5FA" />
+                    <Text style={styles.quickNavTextVerify}>Vérifier mon profil</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={styles.quickNavBtnInfo}
+                    activeOpacity={0.85}
+                    onPress={() => router.push('/savoir' as any)}
+                  >
+                    <Ionicons name="information-circle-outline" size={17} color="#CBD5E1" />
+                    <Text style={styles.quickNavTextInfo}>À Savoir</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
             </View>
 
@@ -2783,6 +2812,69 @@ const styles = StyleSheet.create({
   },
   outlineBtnText: {
     color: '#93C5FD',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  quickNavRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginTop: 14,
+  },
+  quickNavBtnBoost: {
+    flexGrow: 1,
+    flexBasis: 140,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.5)',
+    backgroundColor: 'rgba(245, 158, 11, 0.14)',
+  },
+  quickNavTextBoost: {
+    color: '#FCD34D',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  quickNavBtnVerify: {
+    flexGrow: 1,
+    flexBasis: 140,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(59, 130, 246, 0.5)',
+    backgroundColor: 'rgba(59, 130, 246, 0.16)',
+  },
+  quickNavTextVerify: {
+    color: '#93C5FD',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  quickNavBtnInfo: {
+    flexGrow: 1,
+    flexBasis: 110,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.35)',
+    backgroundColor: 'rgba(148, 163, 184, 0.1)',
+  },
+  quickNavTextInfo: {
+    color: '#E2E8F0',
     fontSize: 13,
     fontWeight: '700',
   },
