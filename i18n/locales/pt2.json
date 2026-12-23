@@ -28,12 +28,6 @@
     "serviceUnavailable": "Serviço temporariamente indisponível.",
     "serviceUnavailableShort": "Serviço temporariamente indisponível",
     "sessionExpired": "Sessão expirada.",
-        "like_this": "Curtir",
-    "liked_this": "Curtido",
-    "likes": "curtidas",
-    "comments_tab": "Comentários",
-    "likes_tab": "Curtidas",
-    "login_to_interact": "Entre para interagir"
     "uploadAuthError": "Não foi possível obter autorização para enviar o arquivo.",
     "uploadFailed": "Falha ao enviar o arquivo para o armazenamento.",
     "permissionRequired": "Permissão necessária",
@@ -68,7 +62,37 @@
     "pendingListTitle": "Aguardando validação ({{count}})",
     "noPending": "Nenhum anúncio pendente.",
     "videosAttached": "🎬 {{count}} vídeo(s) anexado(s)",
-    "submittedOn": "Enviado em {{date}} • Pendente"
+    "submittedOn": "Enviado em {{date}} • Pendente",
+    "badge": "Anúncio",
+    "watch_video": "Assistir vídeo",
+    "watch_video_n": "Assistir vídeo {{index}}",
+    "likes": "curtidas",
+    "like_this": "Curtir",
+    "unlike_this": "Curtido",
+    "comments_tab": "Comentários ({{count}})",
+    "likes_tab": "Curtidas ({{count}})",
+    "empty_likes": "Nenhuma curtida ainda.",
+    "empty_comments": "Nenhum comentário ainda.",
+    "default_user": "Usuário",
+    "reply": "Responder",
+    "replying_to": "Respondendo a {{name}}",
+    "placeholder_reply": "Escrever uma resposta...",
+    "placeholder_comment": "Escrever um comentário...",
+    "login_to_interact": "Entre para interagir",
+    "a11y": {
+      "like": "Curtir este anúncio",
+      "view_likes": "Ver curtidas",
+      "comments": "Ver comentários",
+      "close_image": "Fechar imagem"
+    },
+    "errors": {
+      "load_incomplete": "Não foi possível carregar todas as interações.",
+      "load_failed": "Não foi possível carregar as interações.",
+      "like_failed": "Não foi possível atualizar a curtida.",
+      "send_failed": "Não foi possível enviar a mensagem.",
+      "publish_failed": "Não foi possível publicar o comentário.",
+      "delete_failed": "Não foi possível excluir."
+    }
   },
   "conversations": {
     "startChat": "Iniciar conversa",
