@@ -1,4 +1,4 @@
-// locales/en.json
+
 {
   "install": {
     "title": "Install MEET",
@@ -129,5 +129,97 @@
       "body": "There are no more profiles or announcements for now. Check back soon!"
     },
     "language_modal_title": "Choose language"
+  },
+  // locales/en.json (sections à ajouter)
+{
+  "announcement": {
+    "badge": "Announcement",
+    "watch_video": "Watch video",
+    "watch_video_n": "Watch video {{index}}",
+    "likes": "Likes",
+    "like_this": "Like this announcement",
+    "unlike_this": "Remove my like",
+    "comments_tab": "Comments ({{count}})",
+    "likes_tab": "Likes ({{count}})",
+    "empty_likes": "No likes yet.",
+    "empty_comments": "No comments on this announcement.",
+    "default_user": "User",
+    "reply": "Reply",
+    "replying_to": "Replying to {{name}}",
+    "placeholder_reply": "Write a reply...",
+    "placeholder_comment": "Write a comment...",
+    "login_to_interact": "Sign in to like or comment",
+    "a11y": {
+      "like": "Like announcement",
+      "view_likes": "View likes",
+      "comments": "Announcement comments",
+      "close_image": "Close image"
+    },
+    "errors": {
+      "load_incomplete": "Incomplete load.",
+      "load_failed": "Unable to load.",
+      "like_failed": "Unable to update like.",
+      "send_failed": "Unable to send.",
+      "publish_failed": "Unable to publish the message.",
+      "delete_failed": "Unable to delete."
+    }
+  },
+  "profile_card": {
+    "error_title": "Error",
+    "new_badge": "New",
+    "online": "• Online",
+    "objective_label": "GOAL",
+    "no_description": "No description provided.",
+    "message_btn": "Message",
+    "send_message_btn": "Send a message",
+    "full_profile": "Full profile",
+    "shrink": "Shrink",
+    "stars_tab": "Stars ({{count}})",
+    "comments_tab": "Comments ({{count}})",
+    "stars_summary": "{{sum}} stars received · {{count}} reviews (avg. {{avg}})",
+    "your_rating": "Your rating",
+    "login_to_rate": "Sign in to rate this profile",
+    "remove_rating": "Remove my rating",
+    "empty_stars": "No ratings yet.",
+    "empty_comments": "No comments yet. Be the first to comment.",
+    "default_user": "User",
+    "reply": "Reply",
+    "replying_to": "Replying to {{name}}",
+    "placeholder_reply": "Write a reply...",
+    "placeholder_comment": "Write a comment...",
+    "login_to_interact": "Sign in to rate or comment",
+    "share_intro": "Check out {{name}}'s profile to respond to their goal:",
+    "share_copied": "Message copied:\n{{message}}",
+    "report": {
+      "default_reason": "User report",
+      "title": "Report",
+      "confirm_title": "Confirm report",
+      "confirm_prefix": "Are you sure you want to report ",
+      "confirm_suffix": "'s profile? After 3 reports, this profile will be automatically hidden.",
+      "cancel": "Cancel",
+      "confirm_btn": "Yes, report",
+      "success_default": "Profile reported."
+    },
+    "a11y": {
+      "star_one": "{{count}} star",
+      "star_other": "{{count}} stars",
+      "share": "Share profile",
+      "report": "Report",
+      "view_stars": "View stars",
+      "comments": "Comments",
+      "expand": "Expand profile"
+    },
+    "errors": {
+      "report_failed": "Unable to report.",
+      "report_error": "Unable to report this profile.",
+      "load_interactions": "Unable to load interactions.",
+      "set_star": "Unable to save rating.",
+      "delete_star": "Unable to remove rating.",
+      "send_reply": "Unable to send reply.",
+      "send_comment": "Unable to send comment.",
+      "publish_failed": "Unable to publish the message.",
+      "delete_failed": "Unable to delete."
+    }
   }
 }
+
