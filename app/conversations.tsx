@@ -16,6 +16,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { io, Socket } from 'socket.io-client';
+import { useTranslation } from 'react-i18next';
 import { API_BASE_URL } from '../lib/api';
 
 const SESSION_STORAGE_KEY = '@new_relation_user_session';
@@ -43,6 +44,7 @@ interface ConversationItem {
 }
 
 export default function ConversationsScreen() {
+  const { t } = useTranslation();
   const router = useRouter();
   const socketRef = useRef<Socket | null>(null);
 
@@ -163,10 +165,10 @@ export default function ConversationsScreen() {
   }, [loadConversations]);
 
   const formatPreview = (item: ConversationItem) => {
-    if (!item.last_message) return 'Démarrer la discussion';
+    if (!item.last_message) return t('conversations.startChat', 'Démarrer la discussion');
     const msgType = item.last_message.message_type || item.last_message.type;
-    if (msgType === 'image') return 'Photo envoyée';
-    if (msgType === 'audio') return 'Note vocale';
+    if (msgType === 'image') return t('conversations.photoSent', 'Photo envoyée');
+    if (msgType === 'audio') return t('conversations.voiceNote', 'Note vocale');
     return item.last_message.content;
   };
 
@@ -244,7 +246,9 @@ export default function ConversationsScreen() {
         <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
           <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Amis & Conversations</Text>
+        <Text style={styles.headerTitle}>
+          {t('conversations.headerTitle', 'Amis & Conversations')}
+        </Text>
         <View style={{ width: 38 }} />
       </View>
 
@@ -269,7 +273,7 @@ export default function ConversationsScreen() {
             <View style={styles.center}>
               <Ionicons name="chatbubbles-outline" size={44} color="#64748B" />
               <Text style={styles.emptyText}>
-                Aucune conversation pour le moment.
+                {t('conversations.empty', 'Aucune conversation pour le moment.')}
               </Text>
             </View>
           }
