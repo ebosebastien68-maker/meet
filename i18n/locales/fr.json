@@ -219,7 +219,6 @@
       "publish_failed": "Impossible de publier le message.",
       "delete_failed": "Suppression impossible."
     },
-    // locales/fr.json (section à ajouter)
 {
   "profile": {
     "header_title": "Mon profil",
