@@ -169,6 +169,278 @@
     "title": "MEET Rules, Terms, and Privacy Policy",
     "date": "Version of December 23, 2026",
     "toc": "Table of contents",
-    "contactHeading": "Contact and complaints"
+    "contactHeading": "Contact and complaints",
+    "sections": [
+      {
+        "title": "1. Purpose and acceptance",
+        "paragraphs": [
+          "MEET, \"Where objectives meet,\" connects people around three objectives: business, love, and friendship.",
+          "This document combines the terms of use, community rules, and privacy policy. It applies to both visitors and members, on the website, the installed app, and any related service.",
+          "By creating an account and checking the acceptance box, you acknowledge that you have read, understood, and accepted these rules. If you refuse any of them, do not use MEET."
+        ]
+      },
+      {
+        "title": "2. Registration requirements",
+        "paragraphs": [
+          "• Be at least 18 years old and have the legal capacity to enter into an agreement.\n• Not have been banned from MEET.\n• Provide a name, email address, and accurate information, and keep them up to date.\n• Use only one personal account.\n• Confirm your email address.",
+          "It is forbidden to create an account on behalf of another person, sell, lend, or transfer your account, or create a new one to bypass a sanction."
+        ]
+      },
+      {
+        "title": "3. Security of your account",
+        "paragraphs": [
+          "You are responsible for your password and your account activity. Choose a unique password and never share it with anyone.",
+          "Log out of shared devices. If you suspect unauthorized access, change your password and notify us immediately.",
+          "MEET will never ask you for your password or a verification code by private message."
+        ]
+      },
+      {
+        "title": "4. Public and private accounts",
+        "paragraphs": [
+          "A public account is visible to others, including logged-out visitors. It may display your name, photo, objective, and description.",
+          "A private account does not appear in the list of public profiles. However, people you contact see the information necessary for the conversation.",
+          "Do not post your home address, ID number, banking details, or health information on your profile."
+        ]
+      },
+      {
+        "title": "5. Your content",
+        "paragraphs": [
+          "You retain ownership of your texts, photos, and announcements. You grant MEET permission to host, reproduce, and display them, free of charge and solely to operate the service.",
+          "You guarantee that you have the right to publish this content and the consent of recognizable individuals in your images. You are solely responsible for your posts.",
+          "MEET may hide or remove content that violates these rules or the law."
+        ]
+      },
+      {
+        "title": "6. Respect for others",
+        "paragraphs": [
+          "Everyone deserves respect, regardless of origin, country, religion, gender, disability, or social status.",
+          "• No one owes you a reply, a relationship, money, or help.\n• A refusal or silence must be respected: do not insist.\n• Insults, humiliation, threats, blackmail, and harassment are forbidden.\n• Calls for hatred, violence, or discrimination are forbidden.\n• It is forbidden to publish someone else's private information or conversations without permission."
+        ]
+      },
+      {
+        "title": "7. Prohibited content and behavior",
+        "paragraphs": [
+          "• Any content involving the exploitation or sexualization of a minor.\n• Prostitution, paid sexual solicitation, sexual exploitation, or human trafficking.\n• Nudity, pornography, and sharing intimate images without consent.\n• Terrorism, glorification of violence, and incitement to self-harm.\n• Sale of drugs, weapons, fake documents, organs, or stolen goods.\n• Counterfeiting and copyright or trademark infringement.\n• False information intended to deceive or harm.\n• Any illegal activity."
+        ]
+      },
+      {
+        "title": "8. Rules for business",
+        "paragraphs": [
+          "Present your project, role, skills, and what you are looking for honestly.",
+          "• No pyramid schemes, guaranteed returns, or misleading investments.\n• No fake job offers, nor fees required to obtain a job or a loan.\n• No mass solicitation or spam.\n• Verify the identity, documents, and legality of a project before any commitment.",
+          "Agreements made between members bind only them. MEET is neither a party to the contract, nor a guarantor, nor a financial intermediary."
+        ]
+      },
+      {
+        "title": "9. Rules for love and friendship",
+        "paragraphs": [
+          "Clearly state your intentions and do not lie about your age, identity, or situation when doing so deceives the other person.",
+          "• Consent is essential and can be withdrawn at any time.\n• Do not send unwanted sexual images or propositions.\n• Emotional manipulation to obtain money is strictly forbidden.\n• Jealousy or a breakup never justifies threats, surveillance, or revenge."
+        ]
+      },
+      {
+        "title": "10. Messages and announcements",
+        "paragraphs": [
+          "Messaging is for personal and respectful exchanges. Spam, chain messages, malicious links, and identical mass messages are forbidden.",
+          "Announcements must be accurate, legal, and non-misleading. Any advertisement must be clearly identifiable as such.",
+          "Reported messages or content may be reviewed to handle abuse, within the limits provided by law."
+        ]
+      },
+      {
+        "title": "11. API usage: strict prohibition",
+        "paragraphs": [
+          "Using the MEET API outside the platform is strictly forbidden. Only the official MEET website and applications may call it.",
+          "• No direct calls by script, bot, software, or third-party app.\n• No automated extraction of profiles, photos, announcements, or messages.\n• No copying, resale, or reuse of obtained data.\n• No decompilation or analysis aimed at bypassing security, unless permitted by law.\n• No use of another person's login token, nor sharing your own.\n• No attacks, overloading, unauthorized vulnerability scanning, or bypassing limits.",
+          "Any violation may result in immediate access blocking, account deletion, and legal action. Any vulnerability discovered by accident must be reported to us without being exploited or disclosed."
+        ]
+      },
+      {
+        "title": "12. Scam prevention",
+        "paragraphs": [
+          "• Be wary of emergencies, promises that sound too good to be true, and requests for secrecy.\n• Do not send money, gift cards, or cryptocurrency to someone you met online.\n• Never share any code received by SMS or email.\n• Avoid unknown links.\n• A badge or convincing profile does not replace your own verification."
+        ]
+      },
+      {
+        "title": "13. In-person meetings",
+        "paragraphs": [
+          "Choose a public place, inform a trusted friend or relative, arrange your own transportation, and keep your phone charged. Leave as soon as you feel uncomfortable.",
+          "In case of immediate danger, contact the police or emergency services in your country first."
+        ]
+      },
+      {
+        "title": "14. Reporting",
+        "paragraphs": [
+          "Report any abuse using the available tools or the contact link below. Include the profile concerned, the facts, the date, and if possible screenshots. For content involving a minor, do not copy or forward it: simply indicate where it is located and notify the authorities.",
+          "Intentionally false reports are forbidden."
+        ]
+      },
+      {
+        "title": "15. Sanctions and appeals",
+        "paragraphs": [
+          "Depending on severity and repetition: warning, content removal, restriction, suspension, or permanent deletion. Serious cases may be sanctioned without notice and reported to competent authorities.",
+          "If you believe a decision was a mistake, write to us explaining your situation so that it can be reviewed."
+        ]
+      },
+      {
+        "title": "16. Data we process",
+        "paragraphs": [
+          "• Account: name, email, password, language, account type.\n• Profile: photo, objective, description.\n• Activity: messages, announcements and interactions, viewed profiles.\n• Technical: login token stored on your device and information necessary for operation and security."
+        ]
+      },
+      {
+        "title": "17. Use and sharing of data",
+        "paragraphs": [
+          "Data is used to create your account, display profiles, enable exchanges, avoid showing you the same profiles again, ensure security, send account emails, and comply with the law.",
+          "It is accessible to other members according to your choices, to technical providers that operate MEET, and to authorities when required by law. We do not sell your data.",
+          "Providers may be located outside your country. No IT protection is absolute."
+        ]
+      },
+      {
+        "title": "18. Retention and rights",
+        "paragraphs": [
+          "Data is kept as long as the account is active, then deleted, except for what must be retained for legal, security, or dispute reasons.",
+          "Depending on applicable law, you may request access, correction, deletion, or restriction of your data, object to processing, and contact the data protection authority."
+        ]
+      },
+      {
+        "title": "19. Availability and liability",
+        "paragraphs": [
+          "MEET may be interrupted, modified, or contain errors. We do not guarantee a match, a business outcome, or the identity or intentions of members.",
+          "To the extent permitted by law, each member is liable for damages caused by their actions. Nothing here removes the rights granted to you by law."
+        ]
+      },
+      {
+        "title": "20. Modifications",
+        "paragraphs": [
+          "These rules may evolve. The date above will be updated and significant changes will be communicated to you. If you refuse them, stop using the service and request deletion of your account."
+        ]
+      },
+      {
+        "title": "21. Definitions",
+        "paragraphs": [
+          "\"MEET\" or \"we\": the platform and its operator. \"Member\" or \"you\": any person holding an account. \"Visitor\": a person browsing without an account. \"Content\": texts, photos, announcements, and messages. \"Announcement\": a post by a member intended to share an offer, request, or project. \"Boost\": a paid option that temporarily gives a profile greater visibility."
+        ]
+      },
+      {
+        "title": "22. Applicable law",
+        "paragraphs": [
+          "MEET is operated from Benin. These rules are governed by Beninese law, in particular Law No. 2017-20 establishing the Digital Code and its amendments. Personal data processing falls under its Book V, under the supervision of the Personal Data Protection Authority (APDP).",
+          "In case of disagreement, write to us first to seek an amicable solution. Failing that, the competent courts of Benin may be seized, without depriving a consumer of the mandatory protections of their country.",
+          "If you use MEET from another country, you must also comply with the laws applicable there."
+        ]
+      },
+      {
+        "title": "23. Paid services",
+        "paragraphs": [
+          "Registration and paid options are separate. Certain features are paid, including paid announcements and profile boosts. Before any payment, the price, currency, duration, and offer details must be presented to you. No payment should be charged without your agreement.",
+          "Only make payments through the methods officially indicated on the platform. A member asking you to pay to their personal number to activate a MEET service is likely trying to scam you.",
+          "Keep your transaction reference. Your operator's or bank's fees may apply.",
+          "You must be authorized to use the chosen payment method. Any fraud results in suspension of the service and may be reported."
+        ]
+      },
+      {
+        "title": "24. Profile boost",
+        "paragraphs": [
+          "A boost increases a profile's visibility for the stated duration. It does not guarantee any number of views, replies, matches, or contracts.",
+          "It does not verify your identity and does not authorize you to break the rules. It is personal and cannot be resold or transferred."
+        ]
+      },
+      {
+        "title": "25. Member announcements",
+        "paragraphs": [
+          "Any member may post announcements, in compliance with displayed conditions. A paid announcement remains subject to the same rules as a free one: payment does not buy any tolerance.",
+          "• Accurately describe the offer or request, with its real price and conditions.\n• Use images you have the right to use.\n• Do not advertise a good or service you cannot provide.\n• Do not multiply identical announcements.\n• Comply with any authorizations required for your activity.",
+          "The author is solely responsible for their announcement. Publishing it does not mean MEET recommends or has verified it. Transactions between members are at their own risk and responsibility."
+        ]
+      },
+      {
+        "title": "26. Refunds and payment disputes",
+        "paragraphs": [
+          "If a paid service was not activated, was charged twice, or was not provided due to MEET, contact us with the reference, date, and amount. After verification, the service is restored or the amount refunded.",
+          "A service properly provided, or removed due to a rule violation, does not automatically entitle you to a refund. Statutory withdrawal and refund rights remain applicable."
+        ]
+      },
+      {
+        "title": "27. Examples of scams to recognize",
+        "paragraphs": [
+          "• Love: after affectionate messages, the person claims an illness, trip, or blocked parcel and asks for money.\n• Business: an investment promises to double your money quickly and without risk.\n• Jobs: application fees are required before hiring.\n• Friendship: a new friend asks for an urgent loan or your confirmation code.\n• Fake support: someone claims to be MEET and asks for your password.\n• Fake payment: a screenshot claims money was sent to you; always check your actual balance.",
+          "If you have sent money, immediately contact your operator or bank, keep evidence, file a complaint, and report the profile."
+        ]
+      },
+      {
+        "title": "28. Blackmail and intimate images",
+        "paragraphs": [
+          "Threatening to share an intimate image, video, or conversation is forbidden. If this happens to you, do not pay, do not send anything more, keep the threatening messages and profile, block the person if possible, and seek help from a loved one, the authorities, and us.",
+          "You are not responsible for the blackmail you are a victim of."
+        ]
+      },
+      {
+        "title": "29. How a report is handled",
+        "paragraphs": [
+          "• You provide the facts and useful evidence.\n• We review the content, context, and known history.\n• We may ask for clarifications.\n• A proportionate measure may be taken, immediately in case of serious risk.\n• The sanctioned person may request a review by providing their explanations.",
+          "Certain information about other people cannot be shared with you. MEET is not an emergency service and does not guarantee an immediate response."
+        ]
+      },
+      {
+        "title": "30. Photos and others' privacy",
+        "paragraphs": [
+          "Post a recent and non-misleading photo. Do not use a celebrity's or stranger's photo to impersonate them. A child's photo must not be used to represent your profile.",
+          "Do not save or share a member's messages, photos, or contact details without permission. Forwarding them to authorities or to us to report abuse remains possible, subject to rules protecting minors."
+        ]
+      },
+      {
+        "title": "31. Ownership of MEET",
+        "paragraphs": [
+          "MEET's name, logo, presentation, and software are protected. You may not copy, imitate, or exploit them without written authorization. Creating a site or app that impersonates MEET is forbidden."
+        ]
+      },
+      {
+        "title": "32. Frequently asked questions",
+        "paragraphs": [
+          "Does MEET guarantee that profiles are sincere? No. Stay cautious.",
+          "Can I use MEET for my business? Yes, with honest announcements and no abusive solicitation.",
+          "Does a boost guarantee results? No, it only increases visibility.",
+          "Can I scrape profiles with a program? No, it is strictly forbidden.",
+          "How do I request deletion of my data? Via the contact link, from an address that allows verifying your identity.",
+          "What if I am a minor? Do not use MEET. Any account belonging to a minor will be removed."
+        ]
+      },
+      {
+        "title": "33. Business examples",
+        "paragraphs": [
+          "Allowed: \"I am looking for a partner for a shop; here is my role, the planned budget, and the risks.\" Forbidden: \"Send your money today, profit is guaranteed.\"",
+          "Allowed: offering a training course stating its content, price, and instructor. Forbidden: inventing a degree, partner, or testimonials.",
+          "Before signing or paying, ask for a written document, verify the existence of the business, meet the person in a safe setting, and seek professional advice. Never hand over an ID document without knowing why and how it will be used."
+        ]
+      },
+      {
+        "title": "34. Love and friendship examples",
+        "paragraphs": [
+          "Allowed: \"I am looking for a serious relationship and want to take time to get to know each other.\" Forbidden: hiding a commercial intention behind a declaration of love.",
+          "If someone says no, stops replying, or asks you to stop, stop. Do not contact them from another account, do not try to reach their relatives, and do not go to their home.",
+          "A gift, invitation, or help gives no right to anything in return: no relationship, meeting, photo, or favor."
+        ]
+      },
+      {
+        "title": "35. People in difficulty and solidarity",
+        "paragraphs": [
+          "MEET encourages advice, skill-sharing, and support. Taking advantage of someone's poverty, illness, disability, loneliness, or grief is strictly forbidden.",
+          "No help may be exchanged for a sexual favor, silence, or forced labor. Misleading fundraisers are forbidden. Before giving, verify the situation and stated use of funds. MEET does not guarantee aid requests posted by members."
+        ]
+      },
+      {
+        "title": "36. If your account is hacked",
+        "paragraphs": [
+          "Immediately change your password and your email account password. Warn your contacts not to respond to suspicious requests. Write to us specifying the date you lost access and the actions you do not recognize.",
+          "We may ask for proof that the account belongs to you, and block it during this verification. Never send your password."
+        ]
+      },
+      {
+        "title": "37. End of use",
+        "paragraphs": [
+          "You may stop using MEET at any time and request deletion of your account via the contact link. Messages already received by other members may remain visible to them.",
+          "Deletion does not erase obligations incurred before it, such as paying an amount due or liability for abuse. If any part of these rules is deemed unenforceable, the rest remains valid."
+        ]
+      }
+    ]
   }
-}
