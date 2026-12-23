@@ -23,6 +23,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { io, Socket } from 'socket.io-client';
 import * as ImagePicker from 'expo-image-picker';
 import { Audio, AVPlaybackStatus } from 'expo-av';
+import { useTranslation } from 'react-i18next';
 import { API_BASE_URL } from '../../lib/api';
 
 const SESSION_STORAGE_KEY = '@new_relation_user_session';
@@ -40,6 +41,7 @@ interface ChatMessage {
 }
 
 export default function ChatRoomScreen() {
+  const { t } = useTranslation();
   const router = useRouter();
   const params = useLocalSearchParams<{
     id: string;
@@ -49,7 +51,7 @@ export default function ChatRoomScreen() {
   }>();
 
   const targetUserId = String(params.id ?? '');
-  const contactName = String(params.name ?? 'Discussion');
+  const contactName = String(params.name ?? t('chat.defaultTitle', 'Discussion'));
   const isVerified = params.verified === '1';
 
   const socketRef = useRef<Socket | null>(null);
@@ -267,7 +269,7 @@ export default function ChatRoomScreen() {
       });
       const json = await res.json();
       if (!res.ok) {
-        throw new Error(json?.error || 'Impossible de supprimer ce message.');
+        throw new Error(json?.error || t('chat.deleteMessageError', 'Impossible de supprimer ce message.'));
       }
 
       const deletedId = String(json?.deleted_message_id ?? messageId);
@@ -276,7 +278,10 @@ export default function ChatRoomScreen() {
       }
       setMessages((prev) => prev.filter((m) => m.id !== deletedId));
     } catch (e: any) {
-      Alert.alert('Erreur', e?.message || 'Impossible de supprimer ce message.');
+      Alert.alert(
+        t('chat.errorTitle', 'Erreur'),
+        e?.message || t('chat.deleteMessageError', 'Impossible de supprimer ce message.')
+      );
     } finally {
       setDeletingMsgId(null);
     }
@@ -288,19 +293,19 @@ export default function ChatRoomScreen() {
     if (Platform.OS === 'web') {
       const confirmed =
         typeof window !== 'undefined'
-          ? window.confirm('Supprimer définitivement ce message ?')
+          ? window.confirm(t('chat.deleteConfirmWeb', 'Supprimer définitivement ce message ?'))
           : true;
       if (confirmed) executeDeleteMessage(item.id);
       return;
     }
 
     Alert.alert(
-      'Supprimer le message',
-      'Voulez-vous supprimer définitivement ce message ?',
+      t('chat.deleteTitle', 'Supprimer le message'),
+      t('chat.deleteConfirmMessage', 'Voulez-vous supprimer définitivement ce message ?'),
       [
-        { text: 'Annuler', style: 'cancel' },
+        { text: t('chat.cancel', 'Annuler'), style: 'cancel' },
         {
-          text: 'Supprimer',
+          text: t('chat.delete', 'Supprimer'),
           style: 'destructive',
           onPress: () => executeDeleteMessage(item.id),
         },
@@ -406,7 +411,10 @@ export default function ChatRoomScreen() {
     if (sending) return;
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
-      Alert.alert('Permission requise', 'Autorisez l’accès à vos photos pour envoyer une image.');
+      Alert.alert(
+        t('chat.permissionRequired', 'Permission requise'),
+        t('chat.photoPermissionMessage', 'Autorisez l’accès à vos photos pour envoyer une image.')
+      );
       return;
     }
 
@@ -425,13 +433,16 @@ export default function ChatRoomScreen() {
     if (uploaded) {
       await sendMessageToApi({
         message_type: 'image',
-        content: 'Image',
+        content: t('chat.imageContent', 'Image'),
         media_path: uploaded.path,
         media_url: uploaded.public_url,
       });
     } else {
       setSending(false);
-      Alert.alert('Erreur', 'Impossible d’envoyer l’image.');
+      Alert.alert(
+        t('chat.errorTitle', 'Erreur'),
+        t('chat.sendImageError', 'Impossible d’envoyer l’image.')
+      );
     }
   };
 
@@ -472,7 +483,10 @@ export default function ChatRoomScreen() {
     try {
       const perm = await Audio.requestPermissionsAsync();
       if (!perm.granted) {
-        Alert.alert('Permission requise', 'Autorisez le micro pour enregistrer une note vocale.');
+        Alert.alert(
+          t('chat.permissionRequired', 'Permission requise'),
+          t('chat.micPermissionMessage', 'Autorisez le micro pour enregistrer une note vocale.')
+        );
         return;
       }
 
@@ -498,7 +512,10 @@ export default function ChatRoomScreen() {
       }, 1000);
     } catch {
       socketRef.current?.emit('recording', { conversation_id: conversationId, is_recording: false });
-      Alert.alert('Erreur', 'Impossible de démarrer l’enregistrement.');
+      Alert.alert(
+        t('chat.errorTitle', 'Erreur'),
+        t('chat.startRecordingError', 'Impossible de démarrer l’enregistrement.')
+      );
     }
   };
 
@@ -572,14 +589,17 @@ export default function ChatRoomScreen() {
       setDraftAudioDuration(0);
       await sendMessageToApi({
         message_type: 'audio',
-        content: 'Note vocale',
+        content: t('chat.voiceNoteContent', 'Note vocale'),
         media_path: uploaded.path,
         media_url: uploaded.public_url,
         media_duration: durationToSend,
       });
     } else {
       setSending(false);
-      Alert.alert('Erreur', 'Impossible d’envoyer la note vocale.');
+      Alert.alert(
+        t('chat.errorTitle', 'Erreur'),
+        t('chat.sendVoiceError', 'Impossible d’envoyer la note vocale.')
+      );
     }
   };
 
@@ -660,7 +680,7 @@ export default function ChatRoomScreen() {
             style={styles.deleteMsgBtn}
             onPress={() => handleDeleteMessage(item)}
             disabled={isDeleting}
-            accessibilityLabel="Supprimer le message"
+            accessibilityLabel={t('chat.deleteMessageA11y', 'Supprimer le message')}
           >
             {isDeleting ? (
               <ActivityIndicator size="small" color="#FCA5A5" />
@@ -750,9 +770,13 @@ export default function ChatRoomScreen() {
             )}
           </View>
           {otherRecording ? (
-            <Text style={styles.recordingStatusText}>Enregistre une note vocale...</Text>
+            <Text style={styles.recordingStatusText}>
+              {t('chat.otherRecording', 'Enregistre une note vocale...')}
+            </Text>
           ) : otherTyping ? (
-            <Text style={styles.typingText}>En train d’écrire...</Text>
+            <Text style={styles.typingText}>
+              {t('chat.otherTyping', 'En train d’écrire...')}
+            </Text>
           ) : (
             <View style={styles.statusRow}>
               <View
@@ -762,7 +786,7 @@ export default function ChatRoomScreen() {
                 ]}
               />
               <Text style={styles.statusText}>
-                {isOtherOnline ? 'En ligne' : 'Hors ligne'}
+                {isOtherOnline ? t('chat.online', 'En ligne') : t('chat.offline', 'Hors ligne')}
               </Text>
             </View>
           )}
@@ -870,13 +894,13 @@ export default function ChatRoomScreen() {
               <View style={styles.recordingBar}>
                 <View style={styles.recDot} />
                 <Text style={styles.recordingText}>
-                  Enregistrement... {formatDurationMs(recordSeconds * 1000)}
+                  {t('chat.recordingInProgress', 'Enregistrement...')} {formatDurationMs(recordSeconds * 1000)}
                 </Text>
               </View>
             ) : (
               <TextInput
                 style={styles.input}
-                placeholder="Écrire un message..."
+                placeholder={t('chat.inputPlaceholder', 'Écrire un message...')}
                 placeholderTextColor="#64748B"
                 value={inputText}
                 onChangeText={handleInputChange}
