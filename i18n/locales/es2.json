@@ -28,12 +28,6 @@
     "serviceUnavailable": "Servicio temporalmente no disponible.",
     "serviceUnavailableShort": "Servicio temporalmente no disponible",
     "sessionExpired": "Sesión expirada.",
-        "like_this": "Me gusta",
-    "liked_this": "Te gusta",
-    "likes": "me gusta",
-    "comments_tab": "Comentarios",
-    "likes_tab": "Me gusta",
-    "login_to_interact": "Inicia sesión para interactuar"
     "uploadAuthError": "No se pudo obtener autorización para subir el archivo.",
     "uploadFailed": "Error al subir el archivo al almacenamiento.",
     "permissionRequired": "Permiso requerido",
@@ -68,7 +62,37 @@
     "pendingListTitle": "Pendientes de validación ({{count}})",
     "noPending": "No hay anuncios pendientes.",
     "videosAttached": "🎬 {{count}} video(s) adjunto(s)",
-    "submittedOn": "Enviado el {{date}} • Pendiente"
+    "submittedOn": "Enviado el {{date}} • Pendiente",
+    "badge": "Anuncio",
+    "watch_video": "Ver video",
+    "watch_video_n": "Ver video {{index}}",
+    "likes": "me gusta",
+    "like_this": "Me gusta",
+    "unlike_this": "Te gusta",
+    "comments_tab": "Comentarios ({{count}})",
+    "likes_tab": "Me gusta ({{count}})",
+    "empty_likes": "Aún no hay me gusta.",
+    "empty_comments": "Aún no hay comentarios.",
+    "default_user": "Usuario",
+    "reply": "Responder",
+    "replying_to": "Respondiendo a {{name}}",
+    "placeholder_reply": "Escribir una respuesta...",
+    "placeholder_comment": "Escribir un comentario...",
+    "login_to_interact": "Inicia sesión para interactuar",
+    "a11y": {
+      "like": "Me gusta este anuncio",
+      "view_likes": "Ver me gusta",
+      "comments": "Ver comentarios",
+      "close_image": "Cerrar imagen"
+    },
+    "errors": {
+      "load_incomplete": "No se pudieron cargar todas las interacciones.",
+      "load_failed": "No se pudieron cargar las interacciones.",
+      "like_failed": "No se pudo actualizar el me gusta.",
+      "send_failed": "No se pudo enviar el mensaje.",
+      "publish_failed": "No se pudo publicar el comentario.",
+      "delete_failed": "No se pudo eliminar."
+    }
   },
   "conversations": {
     "startChat": "Iniciar conversación",
@@ -424,28 +448,28 @@
         "paragraphs": [
           "Permitido: «Busco una relación seria y deseo tomarme el tiempo para conocernos.» Prohibido: ocultar una intención comercial detrás de una declaración de amor.",
           "Si una persona dice no, deja de responder o pide que pares, detente. No la contactes por otra cuenta, no busques a sus familiares ni vayas a su casa.",
-          "Un regalo, invitación o ayuda no da derecho a nada a cambio: ni relación, ni encuentro, ni foto, ni favor."
+          "Un regalo, invitación o ayuda no da derecho a nada em cambio: ni relación, ni encuentro, ni foto, ni favor."
         ]
       },
       {
         "title": "35. Personas en dificultad y solidaridad",
         "paragraphs": [
           "MEET fomenta el consejo, el intercambio de habilidades y el apoyo. Aprovecharse de la pobreza, enfermedad, discapacidad, soledad o duelo de alguien está estrictamente prohibido.",
-          "Ninguna ayuda deve intercambiarse por favores sexuales, silencio o trabajo forzado. Las colectas engañosas están prohibidas. Antes de donar, verifica la situación y el uso anunciado de los fondos. MEET no garantiza las solicitudes de ayuda publicadas por miembros."
+          "Ninguna ayuda debe intercambiarse por favor sexual, silencio o trabajo forzado. Las colectas engañosas están prohibidas. Antes de donar, verifica la situación y el uso anunciado de los fondos. MEET no garantiza las solicitudes de ayuda publicadas por miembros."
         ]
       },
       {
-        "title": "36. En caso de conta hackeada",
+        "title": "36. En caso de cuenta hackeada",
         "paragraphs": [
-          "Cambia inmediatamente tu contraseña y la de tu correo electrónico. Avisa a tus contactos para que no respondan a solicitudes sospechosas. Escríbenos indicando la fecha en que perdiste el acceso y las acciones que no reconoces.",
-          "Podemos pedir pruebas de que la cuenta te pertenece y bloquearla durante esa verificación. Nunca envíes tu contraseña."
+          "Cambia inmediatamente tu contraseña y la de tu correo electrónico. Avisa a tus contactos para que no respondan a solicitudes sospechosas. Escríbenos informando la fecha en que perdiste el acceso y las acciones que no reconoces.",
+          "Podemos pedir pruebas de que la cuenta te pertenece y bloquearla durante esa verificación. Nunca envie tu contraseña."
         ]
       },
       {
         "title": "37. Fin del uso",
         "paragraphs": [
           "Puedes dejar de usar MEET en cualquier momento y solicitar la eliminación de tu cuenta mediante el enlace de contacto. Los mensajes ya recibidos por otros miembros pueden seguir visibles para ellos.",
-          "La eliminación no borra obligaciones nacidas antes, como pagos pendientes o responsabilidad por abusos. Si alguna parte de estas reglas se considera inaplicable, el resto sigue vigente."
+          "La eliminación no borra obligaciones anteriores, como pagos pendientes o responsabilidad por abusos. Si alguna parte de estas reglas se considera inaplicable, el resto sigue vigente."
         ]
       }
     ]
