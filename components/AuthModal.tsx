@@ -5,6 +5,7 @@ import {
   KeyboardAvoidingView, Platform, ScrollView, Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useTranslation } from 'react-i18next';
 import { API_BASE_URL } from '../lib/api';
 import i18next from '../i18n';
 import { SUPPORTED_LANGUAGES, AppLanguage, saveStoredLanguage } from '../services/storage';
@@ -27,6 +28,7 @@ export interface AuthSession {
     objective_description: string | null;
     is_verified: boolean;
     avatar_url: string | null;
+    language?: AppLanguage;
   } | null;
 }
 
@@ -34,9 +36,9 @@ export const CATEGORY_CONFIG: Record<
   ObjectiveCategory,
   { label: string; icon: keyof typeof Ionicons.glyphMap; color: string; bg: string }
 > = {
-  business: { label: 'Affaires', icon: 'briefcase-outline', color: '#F59E0B', bg: 'rgba(245, 158, 11, 0.15)' },
-  love: { label: 'Amour', icon: 'heart-outline', color: '#EC4899', bg: 'rgba(236, 72, 153, 0.15)' },
-  friendship: { label: 'Amitié', icon: 'people-outline', color: '#3B82F6', bg: 'rgba(59, 130, 246, 0.15)' },
+  business: { label: 'auth.categories.business', icon: 'briefcase-outline', color: '#F59E0B', bg: 'rgba(245, 158, 11, 0.15)' },
+  love: { label: 'auth.categories.love', icon: 'heart-outline', color: '#EC4899', bg: 'rgba(236, 72, 153, 0.15)' },
+  friendship: { label: 'auth.categories.friendship', icon: 'people-outline', color: '#3B82F6', bg: 'rgba(59, 130, 246, 0.15)' },
 };
 
 interface AuthModalProps {
@@ -51,6 +53,7 @@ interface AuthModalProps {
 export default function AuthModal({
   visible, initialMode, initialAccountType, pendingChatTarget, onClose, onLoginSuccess,
 }: AuthModalProps) {
+  const { t } = useTranslation();
   const [authMode, setAuthMode] = useState<AuthMode>(initialMode);
   const [authLoading, setAuthLoading] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -101,7 +104,7 @@ export default function AuthModal({
 
   const handleRegister = () => {
     if (!accepted) {
-      setAuthError('Veuillez lire et accepter les conditions d’utilisation.');
+      setAuthError(t('auth.errors.accept_terms'));
       return;
     }
     run(async () => {
@@ -114,7 +117,7 @@ export default function AuthModal({
         account_type: accountType,
         objective_category: accountType === 'public' ? objectiveCategory : undefined,
         objective_description: accountType === 'public' ? objectiveDescription.trim() : undefined,
-      }, 'Échec de l’inscription.');
+      }, t('auth.errors.register_failed'));
       setAuthMode('confirm_sent');
     });
   };
@@ -122,15 +125,15 @@ export default function AuthModal({
   const handleResendConfirmation = () => run(async () => {
     await callAuth(
       { action: 'resend_confirmation', email: email.trim().toLowerCase() },
-      'Impossible de renvoyer l’email.'
+      t('auth.errors.resend_failed')
     );
-    Alert.alert('Email envoyé', 'Un nouvel email de confirmation vient d’être envoyé.');
+    Alert.alert(t('auth.alerts.email_sent_title'), t('auth.alerts.email_sent_body'));
   });
 
   const handleLogin = () => run(async () => {
     const json = await callAuth(
       { action: 'login', email: email.trim().toLowerCase(), password },
-      'Identifiants incorrects.'
+      t('auth.errors.login_failed')
     );
     const newSession: AuthSession = {
       access_token: json.access_token,
@@ -156,7 +159,7 @@ export default function AuthModal({
   const handleForgotPassword = () => run(async () => {
     await callAuth(
       { action: 'forgot_password', email: email.trim().toLowerCase() },
-      'Erreur lors de la demande.'
+      t('auth.errors.forgot_failed')
     );
     setAuthMode('forgot_sent');
   });
@@ -184,8 +187,8 @@ export default function AuthModal({
     </>
   );
 
-  const emailField = field('Adresse Email', email, setEmail, {
-    placeholder: 'exemple@email.com', keyboardType: 'email-address', autoCapitalize: 'none',
+  const emailField = field(t('auth.labels.email'), email, setEmail, {
+    placeholder: t('auth.placeholders.email'), keyboardType: 'email-address', autoCapitalize: 'none',
   });
 
   const submit = (label: string, onPress: () => void, blocked = false) => (
@@ -214,11 +217,13 @@ export default function AuthModal({
           <View style={styles.modalHeader}>
             <Text style={styles.modalTitle}>
               {authMode === 'register' &&
-                (pendingChatTarget ? `Écrire à ${pendingChatTarget.full_name}` : 'Créer un compte')}
-              {authMode === 'confirm_sent' && 'Confirmez votre email'}
-              {authMode === 'login' && 'Connexion'}
-              {authMode === 'forgot' && 'Mot de passe oublié'}
-              {authMode === 'forgot_sent' && 'Email envoyé'}
+                (pendingChatTarget
+                  ? t('auth.titles.write_to', { name: pendingChatTarget.full_name })
+                  : t('auth.titles.create_account'))}
+              {authMode === 'confirm_sent' && t('auth.titles.confirm_email')}
+              {authMode === 'login' && t('auth.titles.login')}
+              {authMode === 'forgot' && t('auth.titles.forgot_password')}
+              {authMode === 'forgot_sent' && t('auth.titles.email_sent')}
             </Text>
             <TouchableOpacity onPress={onClose}>
               <Ionicons name="close" size={24} color="#94A3B8" />
@@ -234,7 +239,7 @@ export default function AuthModal({
 
             {authMode === 'register' && (
               <>
-                <Text style={styles.inputLabel}>Type de compte</Text>
+                <Text style={styles.inputLabel}>{t('auth.labels.account_type')}</Text>
                 <View style={styles.row}>
                   {(['public', 'private'] as AccountType[]).map((type) => (
                     <TouchableOpacity
@@ -243,21 +248,23 @@ export default function AuthModal({
                       onPress={() => setAccountType(type)}
                     >
                       <Text style={[styles.typeOptionText, accountType === type && styles.typeOptionTextActive]}>
-                        {type === 'public' ? 'Compte Public (Visible)' : 'Compte Privé'}
+                        {type === 'public' ? t('auth.labels.public_account') : t('auth.labels.private_account')}
                       </Text>
                     </TouchableOpacity>
                   ))}
                 </View>
 
-                {field('Nom complet', fullName, setFullName, { placeholder: 'Ex: Sébastien Ebo' })}
+                {field(t('auth.labels.full_name'), fullName, setFullName, {
+                  placeholder: t('auth.placeholders.full_name'),
+                })}
                 {emailField}
-                {field('Mot de passe', password, setPassword, {
-                  placeholder: 'Minimum 6 caractères', secureTextEntry: true,
+                {field(t('auth.labels.password'), password, setPassword, {
+                  placeholder: t('auth.placeholders.password_register'), secureTextEntry: true,
                 })}
 
                 {accountType === 'public' && (
                   <>
-                    <Text style={styles.inputLabel}>Votre objectif</Text>
+                    <Text style={styles.inputLabel}>{t('auth.labels.objective')}</Text>
                     <View style={styles.row}>
                       {(Object.keys(CATEGORY_CONFIG) as ObjectiveCategory[]).map((key) => {
                         const cfg = CATEGORY_CONFIG[key];
@@ -270,14 +277,14 @@ export default function AuthModal({
                           >
                             <Ionicons name={cfg.icon} size={16} color={selected ? cfg.color : '#94A3B8'} />
                             <Text style={[styles.categoryPickText, selected && { color: cfg.color }]}>
-                              {cfg.label}
+                              {t(cfg.label)}
                             </Text>
                           </TouchableOpacity>
                         );
                       })}
                     </View>
-                    {field('Description de votre objectif', objectiveDescription, setObjectiveDescription, {
-                      placeholder: 'Décrivez clairement la relation recherchée...', multiline: true, numberOfLines: 3,
+                    {field(t('auth.labels.objective_description'), objectiveDescription, setObjectiveDescription, {
+                      placeholder: t('auth.placeholders.objective_description'), multiline: true, numberOfLines: 3,
                     })}
                   </>
                 )}
@@ -291,73 +298,72 @@ export default function AuthModal({
                     }}
                     accessibilityRole="checkbox"
                     accessibilityState={{ checked: accepted }}
-                    accessibilityLabel="Accepter les conditions"
+                    accessibilityLabel={t('auth.terms.a11y_label')}
                     hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
                   >
                     <Ionicons name={accepted ? 'checkbox' : 'square-outline'} size={26} color="#3B82F6" />
                   </TouchableOpacity>
                   <Text style={styles.termsText}>
-                    J’ai lu et j’accepte les{' '}
+                    {t('auth.terms.prefix')}
                     <Text style={styles.termsLink} onPress={() => setShowTerms(true)}>
-                      conditions d’utilisation, les règles et la politique de confidentialité
+                      {t('auth.terms.link')}
                     </Text>
-                    .
+                    {t('auth.terms.suffix')}
                   </Text>
                 </View>
 
-                {submit("S'inscrire", handleRegister, !accepted)}
-                {link('Déjà inscrit ? Se connecter', () => goTo('login'))}
+                {submit(t('auth.buttons.register'), handleRegister, !accepted)}
+                {link(t('auth.links.already_registered'), () => goTo('login'))}
               </>
             )}
 
             {authMode === 'confirm_sent' && (
               <View style={styles.infoPanel}>
                 <Ionicons name="mail-unread-outline" size={44} color="#3B82F6" />
-                <Text style={styles.infoPanelTitle}>Vérifiez votre boîte mail</Text>
+                <Text style={styles.infoPanelTitle}>{t('auth.confirm_sent.title')}</Text>
                 <Text style={styles.helperTextCenter}>
-                  Un email de confirmation a été envoyé à{' '}
-                  <Text style={styles.emailHighlight}>{email}</Text>. Ouvrez le lien dans
-                  l’email pour activer votre compte, puis connectez-vous.
+                  {t('auth.confirm_sent.body_prefix')}
+                  <Text style={styles.emailHighlight}>{email}</Text>
+                  {t('auth.confirm_sent.body_suffix')}
                 </Text>
-                <View style={styles.full}>{submit('Aller à la connexion', () => goTo('login'))}</View>
-                {link('Renvoyer l’email de confirmation', handleResendConfirmation)}
+                <View style={styles.full}>{submit(t('auth.buttons.go_to_login'), () => goTo('login'))}</View>
+                {link(t('auth.links.resend_confirmation'), handleResendConfirmation)}
               </View>
             )}
 
             {authMode === 'login' && (
               <>
                 {emailField}
-                {field('Mot de passe', password, setPassword, {
-                  placeholder: 'Votre mot de passe', secureTextEntry: true,
+                {field(t('auth.labels.password'), password, setPassword, {
+                  placeholder: t('auth.placeholders.password_login'), secureTextEntry: true,
                 })}
                 <TouchableOpacity style={styles.forgotLink} onPress={() => goTo('forgot')}>
-                  <Text style={styles.forgotLinkText}>Mot de passe oublié ?</Text>
+                  <Text style={styles.forgotLinkText}>{t('auth.links.forgot_password')}</Text>
                 </TouchableOpacity>
-                {submit('Se connecter', handleLogin)}
-                {link("Pas encore de compte ? S'inscrire", () => goTo('register'))}
+                {submit(t('auth.buttons.login'), handleLogin)}
+                {link(t('auth.links.no_account'), () => goTo('register'))}
               </>
             )}
 
             {authMode === 'forgot' && (
               <>
-                <Text style={styles.helperText}>
-                  Entrez votre adresse email pour recevoir un lien de réinitialisation de mot de passe.
-                </Text>
+                <Text style={styles.helperText}>{t('auth.forgot.helper')}</Text>
                 {emailField}
-                {submit("Envoyer l'email", handleForgotPassword)}
-                {link('Retour à la connexion', () => goTo('login'))}
+                {submit(t('auth.buttons.send_email'), handleForgotPassword)}
+                {link(t('auth.buttons.back_to_login'), () => goTo('login'))}
               </>
             )}
 
             {authMode === 'forgot_sent' && (
               <View style={styles.infoPanel}>
                 <Ionicons name="checkmark-circle-outline" size={44} color="#10B981" />
-                <Text style={styles.infoPanelTitle}>Lien de réinitialisation envoyé</Text>
+                <Text style={styles.infoPanelTitle}>{t('auth.forgot_sent.title')}</Text>
                 <Text style={styles.helperTextCenter}>
-                  Consultez votre boîte mail (<Text style={styles.emailHighlight}>{email}</Text>)
-                  et cliquez sur le lien reçu pour définir votre nouveau mot de passe.
+                  {t('auth.forgot_sent.body_prefix')}
+                  <Text style={styles.emailHighlight}>{email}</Text>
+                  {t('auth.forgot_sent.body_suffix')}
                 </Text>
-                <View style={styles.full}>{submit('Retour à la connexion', () => goTo('login'))}</View>
+                <View style={styles.full}>{submit(t('auth.buttons.back_to_login'), () => goTo('login'))}</View>
               </View>
             )}
           </ScrollView>
