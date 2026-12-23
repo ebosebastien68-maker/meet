@@ -1,6 +1,7 @@
 // components/InstallPrompt.tsx
 import React, { useEffect, useState } from 'react';
 import { Modal, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 
 const isWeb = Platform.OS === 'web' && typeof window !== 'undefined';
 const INSTALLED_KEY = 'meet_pwa_installed';
@@ -30,6 +31,7 @@ function isInstalled() {
 }
 
 export default function InstallPrompt() {
+  const { t } = useTranslation();
   const [visible, setVisible] = useState(false);
   const [help, setHelp] = useState(false);
 
@@ -62,21 +64,21 @@ export default function InstallPrompt() {
     <Modal visible={visible} transparent animationType="slide" onRequestClose={() => setVisible(false)}>
       <View style={styles.overlay}>
         <View style={styles.card}>
-          <Text style={styles.title}>Installez MEET</Text>
+          <Text style={styles.title}>{t('install.title')}</Text>
           <Text style={styles.text}>
             {help
               ? isIOS
-                ? 'Dans Safari, touchez Partager, puis « Sur l’écran d’accueil ».'
-                : 'Ouvrez le menu ⋮ du navigateur, puis « Installer l’application » ou « Ajouter à l’écran d’accueil ».'
-              : 'Ajoutez MEET à votre écran d’accueil pour la retrouver facilement.'}
+                ? t('install.help_ios')
+                : t('install.help_other')
+              : t('install.description')}
           </Text>
           {!help && (
             <TouchableOpacity style={styles.button} onPress={install}>
-              <Text style={styles.buttonText}>Installer</Text>
+              <Text style={styles.buttonText}>{t('install.button')}</Text>
             </TouchableOpacity>
           )}
           <TouchableOpacity style={styles.later} onPress={() => setVisible(false)}>
-            <Text style={styles.laterText}>Plus tard</Text>
+            <Text style={styles.laterText}>{t('install.later')}</Text>
           </TouchableOpacity>
         </View>
       </View>
