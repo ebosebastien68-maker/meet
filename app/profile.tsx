@@ -22,6 +22,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+import { useTranslation } from 'react-i18next';
 import { API_BASE_URL } from '../lib/api';
 import i18next from '../i18n';
 import { SUPPORTED_LANGUAGES, AppLanguage, saveStoredLanguage } from '../services/storage';
@@ -151,19 +152,19 @@ const CATEGORY_CONFIG: Record<
   { label: string; icon: keyof typeof Ionicons.glyphMap; color: string; bg: string }
 > = {
   business: {
-    label: 'Affaires',
+    label: 'profile.categories.business',
     icon: 'briefcase-outline',
     color: '#F59E0B',
     bg: 'rgba(245, 158, 11, 0.15)',
   },
   love: {
-    label: 'Amour',
+    label: 'profile.categories.love',
     icon: 'heart-outline',
     color: '#EC4899',
     bg: 'rgba(236, 72, 153, 0.15)',
   },
   friendship: {
-    label: 'Amitié',
+    label: 'profile.categories.friendship',
     icon: 'people-outline',
     color: '#3B82F6',
     bg: 'rgba(59, 130, 246, 0.15)',
@@ -175,6 +176,13 @@ const LANGUAGE_NAMES: Record<AppLanguage, string> = {
   en: 'English',
   es: 'Español',
   pt: 'Português',
+};
+
+const DATE_LOCALES: Record<AppLanguage, string> = {
+  fr: 'fr-FR',
+  en: 'en-US',
+  es: 'es-ES',
+  pt: 'pt-BR',
 };
 
 function isSupportedLanguage(value: unknown): value is AppLanguage {
@@ -233,10 +241,10 @@ function StarRow({ value, size = 14 }: { value: number; size?: number }) {
   );
 }
 
-function formatDate(iso?: string | null): string {
+function formatDate(iso?: string | null, lang: AppLanguage = 'fr'): string {
   if (!iso) return '';
   try {
-    return new Date(iso).toLocaleDateString('fr-FR', {
+    return new Date(iso).toLocaleDateString(DATE_LOCALES[lang] || 'fr-FR', {
       day: 'numeric',
       month: 'short',
       year: 'numeric',
@@ -246,8 +254,11 @@ function formatDate(iso?: string | null): string {
   }
 }
 
-function getAuthorName(item: { user?: ActivityUser | null; full_name?: string | null }): string {
-  return item.user?.full_name || item.full_name || 'Utilisateur';
+function getAuthorName(
+  item: { user?: ActivityUser | null; full_name?: string | null },
+  fallback: string
+): string {
+  return item.user?.full_name || item.full_name || fallback;
 }
 
 function getAuthorVerified(item: { user?: ActivityUser | null; is_verified?: boolean }): boolean {
@@ -260,6 +271,7 @@ function getAuthorId(item: { user?: ActivityUser | null; author_id?: string }): 
 
 export default function ProfileScreen() {
   const router = useRouter();
+  const { t } = useTranslation();
 
   const [session, setSession] = useState<AuthSession | null>(null);
   const [profileData, setProfileData] = useState<UserProfile | null>(null);
@@ -310,7 +322,7 @@ export default function ProfileScreen() {
 
   const notifyError = (message: string) => {
     if (Platform.OS === 'web') window.alert(message);
-    else Alert.alert('Erreur', message);
+    else Alert.alert(t('profile.error_title'), message);
   };
 
   const goHome = () => router.replace('/');
@@ -398,7 +410,7 @@ export default function ProfileScreen() {
     context: 'avatar'
   ): Promise<{ signed_url: string; path: string; public_url: string }> => {
     if (!session?.access_token) {
-      throw new Error('Session expirée.');
+      throw new Error(t('profile.errors.session_expired'));
     }
 
     const { ok: signOk, json: signJson } = await callProfileBackend(
@@ -406,7 +418,7 @@ export default function ProfileScreen() {
       session.access_token
     );
     if (!signOk || !signJson.signed_url || !signJson.path || !signJson.public_url) {
-      throw new Error(signJson.error || 'Impossible d’obtenir l’autorisation d’upload.');
+      throw new Error(signJson.error || t('profile.errors.upload_url_failed'));
     }
 
     const localFileResponse = await fetch(asset.uri);
@@ -422,7 +434,7 @@ export default function ProfileScreen() {
     });
 
     if (!uploadRes.ok) {
-      throw new Error('Échec de l’envoi du fichier vers le stockage.');
+      throw new Error(t('profile.errors.upload_storage_failed'));
     }
 
     return {
@@ -439,7 +451,7 @@ export default function ProfileScreen() {
     if (Platform.OS !== 'web') {
       const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!perm.granted) {
-        Alert.alert('Permission requise', 'Autorisez l’accès à vos photos pour changer votre avatar.');
+        Alert.alert(t('profile.errors.permission_title'), t('profile.errors.permission_photos'));
         return;
       }
     }
@@ -465,7 +477,7 @@ export default function ProfileScreen() {
         session.access_token
       );
       if (!confirmOk || !confirmJson.public_url) {
-        throw new Error(confirmJson.error || 'Erreur lors de l’enregistrement de la photo.');
+        throw new Error(confirmJson.error || t('profile.errors.avatar_confirm_failed'));
       }
 
       setAvatarUrl(confirmJson.public_url);
@@ -480,9 +492,9 @@ export default function ProfileScreen() {
         await AsyncStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(updatedSession));
       }
 
-      setStatusMessage({ type: 'success', text: 'Photo de profil mise à jour.' });
+      setStatusMessage({ type: 'success', text: t('profile.messages.avatar_updated') });
     } catch (err: any) {
-      setStatusMessage({ type: 'error', text: err.message || 'Erreur lors de l’upload.' });
+      setStatusMessage({ type: 'error', text: err.message || t('profile.errors.upload_failed') });
     } finally {
       setUploadingAvatar(false);
     }
@@ -506,7 +518,7 @@ export default function ProfileScreen() {
       );
 
       if (!ok || !json.profile) {
-        throw new Error(json.error || 'Impossible de mettre à jour le profil.');
+        throw new Error(json.error || t('profile.errors.update_profile_failed'));
       }
 
       setProfileData(json.profile);
@@ -517,9 +529,9 @@ export default function ProfileScreen() {
       setSession(updatedSession);
       await AsyncStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(updatedSession));
 
-      setStatusMessage({ type: 'success', text: 'Profil enregistré avec succès.' });
+      setStatusMessage({ type: 'success', text: t('profile.messages.profile_saved') });
     } catch (err: any) {
-      setStatusMessage({ type: 'error', text: err.message || 'Erreur de mise à jour.' });
+      setStatusMessage({ type: 'error', text: err.message || t('profile.errors.update_error') });
     } finally {
       setSaving(false);
     }
@@ -552,7 +564,7 @@ export default function ProfileScreen() {
       );
 
       if (!ok || !json.profile) {
-        throw new Error(json.error || 'Impossible d’enregistrer la langue.');
+        throw new Error(json.error || t('profile.errors.save_language_failed'));
       }
 
       setProfileData(json.profile);
@@ -560,11 +572,11 @@ export default function ProfileScreen() {
       setSession(updatedSession);
       await AsyncStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(updatedSession));
 
-      setStatusMessage({ type: 'success', text: 'Langue enregistrée.' });
+      setStatusMessage({ type: 'success', text: t('profile.messages.language_saved') });
     } catch (err: any) {
       setStatusMessage({
         type: 'error',
-        text: err.message || 'Impossible d’enregistrer la langue.',
+        text: err.message || t('profile.errors.save_language_failed'),
       });
     } finally {
       setSavingLanguage(false);
@@ -588,7 +600,7 @@ export default function ProfileScreen() {
   const handleShareMyProfile = async () => {
     const url = buildPublicUrl();
     if (!url || !profileData) return;
-    const intro = `Découvrez mon profil sur MEET pour répondre à mon objectif :`;
+    const intro = t('profile.share_intro');
     const message = `${intro} ${url}`;
 
     if (Platform.OS === 'web') {
@@ -602,7 +614,7 @@ export default function ProfileScreen() {
           await nav.clipboard.writeText(message);
           setStatusMessage({
             type: 'success',
-            text: 'Message copié. Vous pouvez le coller pour le partager.',
+            text: t('profile.share_copied'),
           });
           return;
         }
@@ -647,7 +659,7 @@ export default function ProfileScreen() {
           );
         }
       } else {
-        setActivityError(starsRes.json?.error || 'Impossible de charger les étoiles.');
+        setActivityError(starsRes.json?.error || t('profile.errors.load_stars_failed'));
       }
 
       if (commentsRes.ok) {
@@ -657,10 +669,10 @@ export default function ProfileScreen() {
         setComments(list);
         setProfileData((prev) => (prev ? { ...prev, comments_count: list.length } : prev));
       } else {
-        setActivityError(commentsRes.json?.error || 'Impossible de charger les commentaires.');
+        setActivityError(commentsRes.json?.error || t('profile.errors.load_comments_failed'));
       }
     } catch (err: any) {
-      setActivityError(err?.message || 'Erreur lors du chargement de l’activité.');
+      setActivityError(err?.message || t('profile.errors.load_activity_error'));
     } finally {
       setLoadingActivity(false);
     }
@@ -715,9 +727,9 @@ export default function ProfileScreen() {
       if (openAnnouncementIdRef.current !== id) return;
       if (likesRes.ok) setAnnouncementLikesList(likesRes.json.likes || []);
       if (commentsRes.ok) setAnnouncementCommentsList(commentsRes.json.comments || []);
-      if (!likesRes.ok || !commentsRes.ok) notifyError('Chargement incomplet.');
+      if (!likesRes.ok || !commentsRes.ok) notifyError(t('profile.errors.load_incomplete'));
     } catch {
-      if (openAnnouncementIdRef.current === id) notifyError('Chargement impossible.');
+      if (openAnnouncementIdRef.current === id) notifyError(t('profile.errors.load_failed'));
     } finally {
       if (openAnnouncementIdRef.current === id) setLoadingAnnouncementInteractions(false);
     }
@@ -725,7 +737,7 @@ export default function ProfileScreen() {
 
   const handleToggleAnnouncementLike = async (ann: PublishedAnnouncement) => {
     if (!session?.access_token) {
-      notifyError('Session expirée.');
+      notifyError(t('profile.errors.session_expired'));
       return;
     }
     if (likingAnnouncementIds[ann.id]) return;
@@ -736,7 +748,7 @@ export default function ProfileScreen() {
         { action: 'toggle_announcement_like', announcement_id: ann.id },
         session.access_token
       );
-      if (!ok) throw new Error(json.error || 'Impossible de modifier le like.');
+      if (!ok) throw new Error(json.error || t('profile.errors.like_failed'));
       patchAnnouncement(ann.id, {
         liked_by_me: Boolean(json.liked_by_me),
         likes_count: Number(json.likes_count ?? ann.likes_count),
@@ -745,7 +757,7 @@ export default function ProfileScreen() {
         fetchAnnouncementInteractions(ann.id);
       }
     } catch (err: any) {
-      notifyError(err.message || 'Impossible de modifier le like.');
+      notifyError(err.message || t('profile.errors.like_failed'));
     } finally {
       setLikingAnnouncementIds((prev) => ({ ...prev, [ann.id]: false }));
     }
@@ -777,7 +789,7 @@ export default function ProfileScreen() {
           : { action: 'add_announcement_comment', announcement_id: id, content },
         session.access_token
       );
-      if (!ok) throw new Error(json.error || 'Envoi impossible.');
+      if (!ok) throw new Error(json.error || t('profile.errors.send_failed'));
 
       if (!parentId) bumpAnnouncementComments(id, 1);
       if (openAnnouncementIdRef.current !== id) return;
@@ -794,7 +806,7 @@ export default function ProfileScreen() {
       setAnnouncementReplyTarget(null);
       setAnnouncementCommentInput('');
     } catch (err: any) {
-      notifyError(err.message || 'Impossible de publier le message.');
+      notifyError(err.message || t('profile.errors.publish_failed'));
     } finally {
       setSubmittingAnnouncementComment(false);
     }
@@ -808,12 +820,12 @@ export default function ProfileScreen() {
         { action: 'delete_announcement_comment', comment_id: commentId },
         session.access_token
       );
-      if (!ok) throw new Error(json.error || 'Suppression impossible.');
+      if (!ok) throw new Error(json.error || t('profile.errors.delete_failed'));
       setAnnouncementCommentsList((prev) => prev.filter((c) => c.id !== commentId));
       bumpAnnouncementComments(id, -1);
       if (announcementReplyTarget?.id === commentId) setAnnouncementReplyTarget(null);
     } catch (err: any) {
-      notifyError(err.message || 'Suppression impossible.');
+      notifyError(err.message || t('profile.errors.delete_failed'));
     }
   };
 
@@ -824,7 +836,7 @@ export default function ProfileScreen() {
         { action: 'delete_announcement_reply', reply_id: replyId },
         session.access_token
       );
-      if (!ok) throw new Error(json.error || 'Suppression impossible.');
+      if (!ok) throw new Error(json.error || t('profile.errors.delete_failed'));
       setAnnouncementCommentsList((prev) =>
         prev.map((c) =>
           c.id === commentId
@@ -833,7 +845,7 @@ export default function ProfileScreen() {
         )
       );
     } catch (err: any) {
-      notifyError(err.message || 'Suppression impossible.');
+      notifyError(err.message || t('profile.errors.delete_failed'));
     }
   };
 
@@ -849,7 +861,7 @@ export default function ProfileScreen() {
         { action: 'add_reply', comment_id: replyTargetId, content: trimmed },
         session.access_token
       );
-      if (!ok) throw new Error(json.error || 'Impossible d’envoyer la réponse.');
+      if (!ok) throw new Error(json.error || t('profile.errors.send_reply_failed'));
 
       const targetId = replyTargetId;
       if (json.reply) {
@@ -862,7 +874,7 @@ export default function ProfileScreen() {
       setReplyInput('');
       setReplyTargetId(null);
     } catch (err: any) {
-      setActivityError(err.message || 'Impossible d’envoyer la réponse.');
+      setActivityError(err.message || t('profile.errors.send_reply_failed'));
     } finally {
       setSubmittingReply(false);
     }
@@ -909,6 +921,7 @@ export default function ProfileScreen() {
   };
 
   const myUserId = session?.user?.id;
+  const defaultUser = t('profile.default_user');
 
   const initials = fullName
     .split(' ')
@@ -930,10 +943,10 @@ export default function ProfileScreen() {
       <StatusBar barStyle="light-content" backgroundColor="#070E26" />
 
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} accessibilityLabel="Retour" onPress={goHome}>
+        <TouchableOpacity style={styles.backBtn} accessibilityLabel={t('profile.back')} onPress={goHome}>
           <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Mon profil</Text>
+        <Text style={styles.headerTitle}>{t('profile.header_title')}</Text>
         <View style={{ width: 38 }} />
       </View>
 
@@ -973,14 +986,14 @@ export default function ProfileScreen() {
                     <Ionicons name="camera" size={16} color="#FFFFFF" />
                   )}
                   <Text style={styles.cameraPillText}>
-                    {uploadingAvatar ? 'Envoi...' : 'Changer la photo'}
+                    {uploadingAvatar ? t('profile.uploading') : t('profile.change_photo')}
                   </Text>
                 </View>
 
                 <View style={styles.heroOverlay}>
                   <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                     <Text style={styles.heroName} numberOfLines={2}>
-                      {fullName || 'Utilisateur'}
+                      {fullName || defaultUser}
                     </Text>
                     {isVerified && (
                       <Ionicons
@@ -996,7 +1009,7 @@ export default function ProfileScreen() {
                       <>
                         <Ionicons name={savedCat.icon} size={16} color={savedCat.color} />
                         <Text style={[styles.heroCategory, { color: savedCat.color }]}>
-                          {savedCat.label}
+                          {t(savedCat.label)}
                         </Text>
                       </>
                     ) : (
@@ -1010,9 +1023,11 @@ export default function ProfileScreen() {
                 {isPublicSaved ? (
                   <>
                     <View style={[styles.objectiveWrap, { borderLeftColor: accent }]}>
-                      <Text style={[styles.objectiveLabel, { color: accent }]}>Objectif</Text>
+                      <Text style={[styles.objectiveLabel, { color: accent }]}>
+                        {t('profile.objective_label')}
+                      </Text>
                       <Text style={styles.objectiveText}>
-                        {profileData?.objective_description || 'Aucune description renseignée.'}
+                        {profileData?.objective_description || t('profile.no_description')}
                       </Text>
                     </View>
 
@@ -1023,7 +1038,7 @@ export default function ProfileScreen() {
                           <Text style={styles.statValue}>{starsSum}</Text>
                         </View>
                         <Text style={styles.statLabel}>
-                          étoiles ({starsCount} avis)
+                          {t('profile.stars_label', { count: starsCount })}
                         </Text>
                       </View>
                       <View style={styles.statDivider} />
@@ -1032,7 +1047,7 @@ export default function ProfileScreen() {
                           <Ionicons name="chatbubble-outline" size={17} color="#94A3B8" />
                           <Text style={styles.statValue}>{profileData?.comments_count || 0}</Text>
                         </View>
-                        <Text style={styles.statLabel}>commentaires</Text>
+                        <Text style={styles.statLabel}>{t('profile.comments_label')}</Text>
                       </View>
                       <View style={styles.statDivider} />
                       <View style={styles.statItem}>
@@ -1040,7 +1055,7 @@ export default function ProfileScreen() {
                           <Ionicons name="eye-outline" size={18} color="#94A3B8" />
                           <Text style={styles.statValue}>{profileData?.views_count || 0}</Text>
                         </View>
-                        <Text style={styles.statLabel}>vues</Text>
+                        <Text style={styles.statLabel}>{t('profile.views_label')}</Text>
                       </View>
                     </View>
 
@@ -1048,11 +1063,11 @@ export default function ProfileScreen() {
                       <View style={styles.actionsRow}>
                         <TouchableOpacity style={styles.outlineBtn} onPress={handleOpenPublicPage}>
                           <Ionicons name="open-outline" size={17} color="#93C5FD" />
-                          <Text style={styles.outlineBtnText}>Voir ma page publique</Text>
+                          <Text style={styles.outlineBtnText}>{t('profile.view_public_page')}</Text>
                         </TouchableOpacity>
                         <TouchableOpacity style={styles.outlineBtn} onPress={handleShareMyProfile}>
                           <Ionicons name="share-social-outline" size={17} color="#93C5FD" />
-                          <Text style={styles.outlineBtnText}>Partager mon lien</Text>
+                          <Text style={styles.outlineBtnText}>{t('profile.share_link')}</Text>
                         </TouchableOpacity>
                       </View>
                     ) : null}
@@ -1060,10 +1075,7 @@ export default function ProfileScreen() {
                 ) : (
                   <View style={styles.privateNotice}>
                     <Ionicons name="lock-closed-outline" size={20} color="#F59E0B" />
-                    <Text style={styles.privateNoticeText}>
-                      Votre compte est privé : il n’apparaît pas dans la liste des profils. Passez en
-                      public pour être découvert et recevoir des étoiles et des commentaires.
-                    </Text>
+                    <Text style={styles.privateNoticeText}>{t('profile.private_notice')}</Text>
                   </View>
                 )}
 
@@ -1074,7 +1086,7 @@ export default function ProfileScreen() {
                     onPress={() => router.push('/boost' as any)}
                   >
                     <Ionicons name="rocket-outline" size={17} color="#FCD34D" />
-                    <Text style={styles.quickNavTextBoost}>Booster mon profil</Text>
+                    <Text style={styles.quickNavTextBoost}>{t('profile.quick_nav.boost')}</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
@@ -1083,7 +1095,7 @@ export default function ProfileScreen() {
                     onPress={() => router.push('/veri' as any)}
                   >
                     <Ionicons name="checkmark-circle-outline" size={17} color="#60A5FA" />
-                    <Text style={styles.quickNavTextVerify}>Vérifier mon profil</Text>
+                    <Text style={styles.quickNavTextVerify}>{t('profile.quick_nav.verify')}</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
@@ -1092,14 +1104,14 @@ export default function ProfileScreen() {
                     onPress={() => router.push('/savoir' as any)}
                   >
                     <Ionicons name="information-circle-outline" size={17} color="#CBD5E1" />
-                    <Text style={styles.quickNavTextInfo}>À Savoir</Text>
+                    <Text style={styles.quickNavTextInfo}>{t('profile.quick_nav.info')}</Text>
                   </TouchableOpacity>
                 </View>
               </View>
             </View>
 
             <View style={styles.formPane}>
-              <Text style={styles.formTitle}>Modifier mon profil</Text>
+              <Text style={styles.formTitle}>{t('profile.edit_title')}</Text>
               <Text style={styles.emailText}>{email}</Text>
 
               {statusMessage && (
@@ -1121,7 +1133,7 @@ export default function ProfileScreen() {
                 </View>
               )}
 
-              <Text style={styles.label}>Langue</Text>
+              <Text style={styles.label}>{t('profile.language_label')}</Text>
               <View style={styles.langRow}>
                 {SUPPORTED_LANGUAGES.map((code) => {
                   const active = language === code;
@@ -1143,7 +1155,7 @@ export default function ProfileScreen() {
                 })}
               </View>
 
-              <Text style={styles.label}>Visibilité du compte</Text>
+              <Text style={styles.label}>{t('profile.visibility_label')}</Text>
               <View style={styles.switchRow}>
                 <TouchableOpacity
                   style={[styles.switchBtn, accountType === 'public' && styles.switchBtnActive]}
@@ -1160,7 +1172,7 @@ export default function ProfileScreen() {
                       accountType === 'public' && styles.switchBtnTextActive,
                     ]}
                   >
-                    Public (affiché)
+                    {t('profile.visibility_public')}
                   </Text>
                 </TouchableOpacity>
 
@@ -1179,23 +1191,23 @@ export default function ProfileScreen() {
                       accountType === 'private' && styles.switchBtnTextActive,
                     ]}
                   >
-                    Privé (masqué)
+                    {t('profile.visibility_private')}
                   </Text>
                 </TouchableOpacity>
               </View>
 
-              <Text style={styles.label}>Nom complet</Text>
+              <Text style={styles.label}>{t('profile.full_name_label')}</Text>
               <TextInput
                 style={styles.input}
                 value={fullName}
                 onChangeText={setFullName}
-                placeholder="Votre nom complet"
+                placeholder={t('profile.full_name_placeholder')}
                 placeholderTextColor="#64748B"
               />
 
               {accountType === 'public' && (
                 <>
-                  <Text style={styles.label}>Catégorie d’objectif</Text>
+                  <Text style={styles.label}>{t('profile.category_label')}</Text>
                   <View style={styles.categoryRow}>
                     {(Object.keys(CATEGORY_CONFIG) as ObjectiveCategory[]).map((key) => {
                       const cfg = CATEGORY_CONFIG[key];
@@ -1217,25 +1229,25 @@ export default function ProfileScreen() {
                           <Text
                             style={[styles.categoryBtnText, selected && { color: cfg.color }]}
                           >
-                            {cfg.label}
+                            {t(cfg.label)}
                           </Text>
                         </TouchableOpacity>
                       );
                     })}
                   </View>
 
-                  <Text style={styles.label}>Votre objectif</Text>
+                  <Text style={styles.label}>{t('profile.your_objective_label')}</Text>
                   <TextInput
                     style={[styles.input, styles.textArea]}
                     value={objectiveDescription}
                     onChangeText={setObjectiveDescription}
-                    placeholder="Décrivez clairement la relation recherchée..."
+                    placeholder={t('profile.objective_placeholder')}
                     placeholderTextColor="#64748B"
                     multiline
                     numberOfLines={5}
                   />
                   <Text style={styles.hint}>
-                    {objectiveDescription.trim().length}/10 caractères minimum
+                    {t('profile.min_chars_hint', { count: objectiveDescription.trim().length })}
                   </Text>
                 </>
               )}
@@ -1249,7 +1261,7 @@ export default function ProfileScreen() {
                 {saving ? (
                   <ActivityIndicator color="#FFFFFF" />
                 ) : (
-                  <Text style={styles.saveBtnText}>Enregistrer les modifications</Text>
+                  <Text style={styles.saveBtnText}>{t('profile.save_btn')}</Text>
                 )}
               </TouchableOpacity>
             </View>
@@ -1259,7 +1271,7 @@ export default function ProfileScreen() {
           <View style={styles.announcementsWrap}>
             <View style={styles.announcementsHeaderRow}>
               <Text style={styles.colTitle}>
-                Mes annonces ({publishedAnnouncements.length})
+                {t('profile.my_announcements', { count: publishedAnnouncements.length })}
               </Text>
               <TouchableOpacity
                 style={styles.createAnnouncementBtn}
@@ -1267,14 +1279,16 @@ export default function ProfileScreen() {
                 onPress={() => router.push('/annonce' as any)}
               >
                 <Ionicons name="add-circle-outline" size={18} color="#FFFFFF" />
-                <Text style={styles.createAnnouncementBtnText}>Créer une annonce</Text>
+                <Text style={styles.createAnnouncementBtnText}>
+                  {t('profile.create_announcement')}
+                </Text>
               </TouchableOpacity>
             </View>
 
             {loadingAnnouncements ? (
               <ActivityIndicator color="#3B82F6" style={{ marginVertical: 14 }} />
             ) : publishedAnnouncements.length === 0 ? (
-              <Text style={styles.emptyText}>Aucune annonce publiée pour le moment.</Text>
+              <Text style={styles.emptyText}>{t('profile.empty_announcements')}</Text>
             ) : (
               publishedAnnouncements.map((item) => (
                 <View key={item.id} style={styles.announcementCard}>
@@ -1295,7 +1309,7 @@ export default function ProfileScreen() {
                   )}
                   {Array.isArray(item.video_urls) && item.video_urls.length > 0 && (
                     <Text style={styles.metaText}>
-                      🎬 {item.video_urls.length} vidéo(s) jointe(s)
+                      {t('profile.videos_attached', { count: item.video_urls.length })}
                     </Text>
                   )}
                   {item.link_url ? (
@@ -1312,7 +1326,7 @@ export default function ProfileScreen() {
                   <View style={styles.announcementStatsRow}>
                     <TouchableOpacity
                       style={styles.announcementStatBtn}
-                      accessibilityLabel="Liker l'annonce"
+                      accessibilityLabel={t('profile.a11y.like_announcement')}
                       onPress={() => handleToggleAnnouncementLike(item)}
                       disabled={Boolean(likingAnnouncementIds[item.id])}
                     >
@@ -1326,15 +1340,15 @@ export default function ProfileScreen() {
 
                     <TouchableOpacity
                       style={styles.announcementStatBtn}
-                      accessibilityLabel="Voir les likes"
+                      accessibilityLabel={t('profile.a11y.view_likes')}
                       onPress={() => openAnnouncementModal(item, 'likes')}
                     >
-                      <Text style={styles.statSubText}>Likes</Text>
+                      <Text style={styles.statSubText}>{t('profile.likes')}</Text>
                     </TouchableOpacity>
 
                     <TouchableOpacity
                       style={styles.announcementStatBtn}
-                      accessibilityLabel="Commentaires de l'annonce"
+                      accessibilityLabel={t('profile.a11y.announcement_comments')}
                       onPress={() => openAnnouncementModal(item, 'comments')}
                     >
                       <Ionicons name="chatbubble-outline" size={17} color="#94A3B8" />
@@ -1342,7 +1356,7 @@ export default function ProfileScreen() {
                     </TouchableOpacity>
 
                     <Text style={[styles.metaText, { marginLeft: 'auto', marginTop: 0 }]}>
-                      {formatDate(item.created_at)}
+                      {formatDate(item.created_at, language)}
                     </Text>
                   </View>
                 </View>
@@ -1361,16 +1375,16 @@ export default function ProfileScreen() {
               <View style={styles.activityRow}>
                 <View style={styles.starsCol}>
                   <Text style={styles.colTitle}>
-                    Étoiles reçues ({starsSum}) · {starsCount} avis
+                    {t('profile.stars_received_title', { sum: starsSum, count: starsCount })}
                   </Text>
 
                   {loadingActivity ? (
                     <ActivityIndicator color="#3B82F6" style={{ marginVertical: 20 }} />
                   ) : starsList.length === 0 ? (
-                    <Text style={styles.emptyText}>Aucune note reçue pour le moment.</Text>
+                    <Text style={styles.emptyText}>{t('profile.empty_stars')}</Text>
                   ) : (
                     starsList.map((row) => {
-                      const authorName = getAuthorName(row);
+                      const authorName = getAuthorName(row, defaultUser);
                       const authorVerified = getAuthorVerified(row);
                       return (
                         <View key={row.id} style={styles.rowItem}>
@@ -1394,7 +1408,7 @@ export default function ProfileScreen() {
                               )}
                             </View>
                             <Text style={styles.metaText}>
-                              {formatDate(row.updated_at || row.created_at)}
+                              {formatDate(row.updated_at || row.created_at, language)}
                             </Text>
                           </View>
                           <StarRow value={row.stars} size={15} />
@@ -1406,16 +1420,18 @@ export default function ProfileScreen() {
 
                 <View style={styles.commentsCol}>
                   <Text style={styles.colTitle}>
-                    Commentaires ({profileData?.comments_count ?? comments.length})
+                    {t('profile.comments_received_title', {
+                      count: profileData?.comments_count ?? comments.length,
+                    })}
                   </Text>
 
                   {loadingActivity ? (
                     <ActivityIndicator color="#3B82F6" style={{ marginVertical: 20 }} />
                   ) : comments.length === 0 ? (
-                    <Text style={styles.emptyText}>Aucun commentaire pour le moment.</Text>
+                    <Text style={styles.emptyText}>{t('profile.empty_comments')}</Text>
                   ) : (
                     comments.map((c) => {
-                      const authorName = getAuthorName(c);
+                      const authorName = getAuthorName(c, defaultUser);
                       const authorVerified = getAuthorVerified(c);
                       const isOwnComment = myUserId && getAuthorId(c) === myUserId;
                       return (
@@ -1441,7 +1457,7 @@ export default function ProfileScreen() {
                                   />
                                 )}
                               </View>
-                              <Text style={styles.metaText}>{formatDate(c.created_at)}</Text>
+                              <Text style={styles.metaText}>{formatDate(c.created_at, language)}</Text>
                             </View>
 
                             {isOwnComment ? (
@@ -1458,7 +1474,7 @@ export default function ProfileScreen() {
                           />
 
                           {(c.replies || []).map((r) => {
-                            const replyName = getAuthorName(r);
+                            const replyName = getAuthorName(r, defaultUser);
                             const replyVerified = getAuthorVerified(r);
                             const isMine = myUserId && getAuthorId(r) === myUserId;
                             return (
@@ -1485,7 +1501,9 @@ export default function ProfileScreen() {
                                     )}
                                     {isMine ? (
                                       <View style={styles.youBadge}>
-                                        <Text style={styles.youBadgeText}>Vous</Text>
+                                        <Text style={styles.youBadgeText}>
+                                          {t('profile.you_badge')}
+                                        </Text>
                                       </View>
                                     ) : null}
                                   </View>
@@ -1510,7 +1528,7 @@ export default function ProfileScreen() {
                             <View style={styles.replyComposer}>
                               <TextInput
                                 style={styles.replyInput}
-                                placeholder="Écrire une réponse..."
+                                placeholder={t('profile.placeholder_reply')}
                                 placeholderTextColor="#64748B"
                                 value={replyInput}
                                 onChangeText={setReplyInput}
@@ -1546,7 +1564,7 @@ export default function ProfileScreen() {
                                 setReplyInput('');
                               }}
                             >
-                              <Text style={styles.replyBtnText}>Répondre</Text>
+                              <Text style={styles.replyBtnText}>{t('profile.reply')}</Text>
                             </TouchableOpacity>
                           )}
                         </View>
@@ -1574,7 +1592,7 @@ export default function ProfileScreen() {
           <View style={[styles.modalCard, { maxHeight: '85%' }]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle} numberOfLines={1}>
-                {announcementTarget?.title || 'Annonce'}
+                {announcementTarget?.title || t('profile.announcement_default_title')}
               </Text>
               <TouchableOpacity onPress={() => setAnnouncementTarget(null)}>
                 <Ionicons name="close" size={24} color="#94A3B8" />
@@ -1593,7 +1611,7 @@ export default function ProfileScreen() {
                   color={announcementTarget.liked_by_me ? '#EF4444' : '#94A3B8'}
                 />
                 <Text style={styles.statTextInline}>
-                  {announcementTarget.liked_by_me ? 'Retirer mon like' : 'Liker'}
+                  {announcementTarget.liked_by_me ? t('profile.unlike') : t('profile.like')}
                 </Text>
               </TouchableOpacity>
             )}
@@ -1609,7 +1627,7 @@ export default function ProfileScreen() {
                     announcementTab === 'comments' && styles.tabBtnTextActive,
                   ]}
                 >
-                  Commentaires ({announcementTarget?.comments_count || 0})
+                  {t('profile.comments_tab', { count: announcementTarget?.comments_count || 0 })}
                 </Text>
               </TouchableOpacity>
 
@@ -1623,7 +1641,7 @@ export default function ProfileScreen() {
                     announcementTab === 'likes' && styles.tabBtnTextActive,
                   ]}
                 >
-                  Likes ({announcementTarget?.likes_count || 0})
+                  {t('profile.likes_tab', { count: announcementTarget?.likes_count || 0 })}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -1635,10 +1653,10 @@ export default function ProfileScreen() {
             ) : announcementTab === 'likes' ? (
               <ScrollView style={{ maxHeight: 380 }}>
                 {announcementLikesList.length === 0 ? (
-                  <Text style={styles.emptyInteractionText}>Aucun like pour le moment.</Text>
+                  <Text style={styles.emptyInteractionText}>{t('profile.empty_likes')}</Text>
                 ) : (
                   announcementLikesList.map((row) => {
-                    const displayName = row.user?.full_name || row.full_name || 'Utilisateur';
+                    const displayName = row.user?.full_name || row.full_name || defaultUser;
                     return (
                       <View key={row.id} style={styles.interactionRow}>
                         <View style={styles.smallAvatar}>
@@ -1671,13 +1689,13 @@ export default function ProfileScreen() {
                 <ScrollView style={{ maxHeight: 320 }}>
                   {announcementCommentsList.length === 0 ? (
                     <Text style={styles.emptyInteractionText}>
-                      Aucun commentaire sur cette annonce.
+                      {t('profile.empty_announcement_comments')}
                     </Text>
                   ) : (
                     announcementCommentsList.map((c) => {
                       const isVerifiedAuthor = Boolean(c.user?.is_verified);
                       const authorId = c.user?.id || c.author_id;
-                      const displayName = c.user?.full_name || c.full_name || 'Utilisateur';
+                      const displayName = c.user?.full_name || c.full_name || defaultUser;
                       const isOwnComment = Boolean(myUserId && myUserId === authorId);
                       return (
                         <View key={c.id} style={styles.commentItem}>
@@ -1727,14 +1745,14 @@ export default function ProfileScreen() {
                               style={styles.replyBtn}
                               onPress={() => setAnnouncementReplyTarget(c)}
                             >
-                              <Text style={styles.replyBtnText}>Répondre</Text>
+                              <Text style={styles.replyBtnText}>{t('profile.reply')}</Text>
                             </TouchableOpacity>
                           )}
 
                           {(c.replies || []).map((r) => {
                             const replyVerified = Boolean(r.user?.is_verified);
                             const replyAuthorId = r.user?.id || r.author_id;
-                            const replyName = r.user?.full_name || r.full_name || 'Utilisateur';
+                            const replyName = r.user?.full_name || r.full_name || defaultUser;
                             const isOwnReply = Boolean(myUserId && myUserId === replyAuthorId);
                             return (
                               <View key={r.id} style={styles.replyItem}>
@@ -1785,10 +1803,12 @@ export default function ProfileScreen() {
                   {announcementReplyTarget && (
                     <View style={styles.replyChip}>
                       <Text style={styles.replyChipText} numberOfLines={1}>
-                        Réponse à{' '}
-                        {announcementReplyTarget.user?.full_name ||
-                          announcementReplyTarget.full_name ||
-                          'Utilisateur'}
+                        {t('profile.replying_to', {
+                          name:
+                            announcementReplyTarget.user?.full_name ||
+                            announcementReplyTarget.full_name ||
+                            defaultUser,
+                        })}
                       </Text>
                       <TouchableOpacity onPress={() => setAnnouncementReplyTarget(null)}>
                         <Ionicons name="close-circle" size={18} color="#94A3B8" />
@@ -1800,8 +1820,8 @@ export default function ProfileScreen() {
                       style={styles.commentInput}
                       placeholder={
                         announcementReplyTarget
-                          ? 'Écrire une réponse...'
-                          : 'Écrire un commentaire...'
+                          ? t('profile.placeholder_reply')
+                          : t('profile.placeholder_comment')
                       }
                       placeholderTextColor="#64748B"
                       value={announcementCommentInput}
