@@ -219,7 +219,102 @@
       "send_comment": "No se pudo enviar el comentario.",
       "publish_failed": "No se pudo publicar el mensaje.",
       "delete_failed": "No se pudo eliminar."
+    },
+    // locales/es.json (section à ajouter)
+{
+  "profile": {
+    "header_title": "Mi perfil",
+    "back": "Volver",
+    "error_title": "Error",
+    "default_user": "Usuario",
+    "change_photo": "Cambiar foto",
+    "uploading": "Subiendo...",
+    "objective_label": "Objetivo",
+    "no_description": "Sin descripción.",
+    "stars_label": "estrellas ({{count}} valoraciones)",
+    "comments_label": "comentarios",
+    "views_label": "vistas",
+    "view_public_page": "Ver mi página pública",
+    "share_link": "Compartir mi enlace",
+    "share_intro": "Descubre mi perfil en MEET para responder a mi objetivo:",
+    "share_copied": "Mensaje copiado. Puedes pegarlo para compartirlo.",
+    "private_notice": "Tu cuenta es privada: no aparece en la lista de perfiles. Cambia a pública para ser descubierto y recibir estrellas y comentarios.",
+    "quick_nav": {
+      "boost": "Impulsar mi perfil",
+      "verify": "Verificar mi perfil",
+      "info": "Información útil"
+    },
+    "edit_title": "Editar mi perfil",
+    "language_label": "Idioma",
+    "visibility_label": "Visibilidad de la cuenta",
+    "visibility_public": "Pública (visible)",
+    "visibility_private": "Privada (oculta)",
+    "full_name_label": "Nombre completo",
+    "full_name_placeholder": "Tu nombre completo",
+    "category_label": "Categoría de objetivo",
+    "categories": {
+      "business": "Negocios",
+      "love": "Amor",
+      "friendship": "Amistad"
+    },
+    "your_objective_label": "Tu objetivo",
+    "objective_placeholder": "Describe claramente la relación que buscas...",
+    "min_chars_hint": "{{count}}/10 caracteres mínimo",
+    "save_btn": "Guardar cambios",
+    "my_announcements": "Mis anuncios ({{count}})",
+    "create_announcement": "Crear un anuncio",
+    "empty_announcements": "Ningún anuncio publicado por el momento.",
+    "videos_attached": "🎬 {{count}} vídeo(s) adjunto(s)",
+    "likes": "Me gusta",
+    "like": "Me gusta",
+    "unlike": "Quitar mi me gusta",
+    "announcement_default_title": "Anuncio",
+    "comments_tab": "Comentarios ({{count}})",
+    "likes_tab": "Me gusta ({{count}})",
+    "empty_likes": "Ningún me gusta por el momento.",
+    "empty_announcement_comments": "No hay comentarios en este anuncio.",
+    "stars_received_title": "Estrellas recibidas ({{sum}}) · {{count}} valoraciones",
+    "empty_stars": "Ninguna valoración recibida por el momento.",
+    "comments_received_title": "Comentarios ({{count}})",
+    "empty_comments": "No hay comentarios por el momento.",
+    "you_badge": "Tú",
+    "reply": "Responder",
+    "replying_to": "Respuesta a {{name}}",
+    "placeholder_reply": "Escribir una respuesta...",
+    "placeholder_comment": "Escribir un comentario...",
+    "a11y": {
+      "like_announcement": "Dar me gusta al anuncio",
+      "view_likes": "Ver los me gusta",
+      "announcement_comments": "Comentarios del anuncio"
+    },
+    "messages": {
+      "avatar_updated": "Foto de perfil actualizada.",
+      "profile_saved": "Perfil guardado con éxito.",
+      "language_saved": "Idioma guardado."
+    },
+    "errors": {
+      "session_expired": "Sesión expirada.",
+      "upload_url_failed": "No se pudo obtener la autorización de subida.",
+      "upload_storage_failed": "Error al subir el archivo al almacenamiento.",
+      "permission_title": "Permiso requerido",
+      "permission_photos": "Permite el acceso a tus fotos para cambiar tu avatar.",
+      "avatar_confirm_failed": "Error al guardar la foto.",
+      "upload_failed": "Error durante la subida.",
+      "update_profile_failed": "No se pudo actualizar el perfil.",
+      "update_error": "Error de actualización.",
+      "save_language_failed": "No se pudo guardar el idioma.",
+      "load_stars_failed": "No se pudieron cargar las estrellas.",
+      "load_comments_failed": "No se pudieron cargar los comentarios.",
+      "load_activity_error": "Error al cargar la actividad.",
+      "load_incomplete": "Carga incompleta.",
+      "load_failed": "No se pudo cargar.",
+      "like_failed": "No se pudo actualizar el me gusta.",
+      "send_failed": "No se pudo enviar.",
+      "publish_failed": "No se pudo publicar el mensaje.",
+      "delete_failed": "No se pudo eliminar.",
+      "send_reply_failed": "No se pudo enviar la respuesta."
     }
   }
 }
+
 
