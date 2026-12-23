@@ -1,135 +1,133 @@
+// locales/en.json
 {
-  "common": {
-    "user": "User",
-    "cancel": "Cancel",
-    "retry": "Retry",
-    "refresh": "Refresh",
-    "error": "Error",
-    "info": "Information",
-    "close": "Close",
-    "loading": "Loading...",
-    "email_sent": "Email sent"
-  },
-  "categories": {
-    "all": "All",
-    "business": "Business",
-    "love": "Love",
-    "friendship": "Friendship"
-  },
-  "home": {
-    "brand_title": "MEET",
-    "brand_subtitle": "Business • Love • Friendship",
-    "search_placeholder": "Search by full name...",
-    "loading_profiles": "Loading public profiles...",
-    "fetch_error": "Error loading profiles.",
-    "server_unreachable": "Unable to contact the server.",
-    "no_search_results": "No profiles match your search.",
-    "all_seen_title": "You're all caught up!",
-    "all_seen_desc_all": "You've viewed all available profiles. New profiles are coming soon.",
-    "all_seen_desc_cat": "You've viewed all profiles in this category. Try another category or check back later.",
-    "no_public_profiles": "No public accounts match this filter.",
-    "end_of_list_title": "You've browsed all profiles",
-    "end_of_list_desc": "There are no more to discover for now. Check back soon!",
-    "new_badge": "New",
-    "online": "Online",
-    "objective_label": "Objective",
-    "objective_empty": "No description provided.",
-    "message": "Message",
-    "send_message": "Send a message",
-    "cannot_message_self": "You cannot start a conversation with yourself.",
-    "share_intro": "Check out {{name}}'s profile to respond to their objective:",
-    "message_copied": "Message copied:",
-    "logout_title": "Log out",
-    "logout_confirm": "Do you want to log out of your account?",
-    "login": "Log in",
-    "register": "Sign up",
-    "full_profile": "Full profile",
-    "shrink": "Shrink",
-    "reviews_count": "{{count}} reviews",
-    "comments_count": "{{count}} comments"
-  },
-  "a11y": {
-    "star_count": "{{count}} star",
-    "star_count_plural": "{{count}} stars",
-    "share_profile": "Share profile",
-    "report": "Report",
-    "view_ratings": "View ratings",
-    "comments": "Comments",
-    "expand_profile": "Expand profile",
-    "friends_messages": "Friends and messages",
-    "notifications": "Notifications",
-    "my_profile": "My profile",
-    "logout": "Log out",
-    "clear_search": "Clear search"
-  },
-  "report": {
-    "title": "Report",
-    "confirm_title": "Confirm report",
-    "confirm_text": "Are you sure you want to report {{name}}'s profile? After 3 reports, this profile will be automatically hidden.",
-    "confirm_btn": "Yes, report",
-    "default_reason": "User report",
-    "reported": "Profile reported.",
-    "impossible": "Unable to report.",
-    "error": "Unable to report this profile."
-  },
-  "interactions": {
-    "comments_tab": "Comments ({{count}})",
-    "stars_tab": "Stars ({{count}})",
-    "reviews": "{{count}} reviews",
-    "your_rating": "Your rating",
-    "login_to_rate": "Log in to rate this profile",
-    "remove_rating": "Remove my rating",
-    "no_ratings": "No ratings yet.",
-    "no_comments": "No comments yet. Be the first to comment.",
-    "reply": "Reply",
-    "replying_to": "Replying to {{name}}",
-    "reply_placeholder": "Write a reply...",
-    "comment_placeholder": "Write a comment...",
-    "login_to_comment": "Log in to rate or comment",
-    "star_save_error": "Unable to save rating.",
-    "star_delete_error": "Unable to remove rating.",
-    "reply_error": "Unable to send reply.",
-    "comment_error": "Unable to send comment.",
-    "post_error": "Unable to post message."
+  "install": {
+    "title": "Install MEET",
+    "description": "Add MEET to your home screen for easy access.",
+    "help_ios": "In Safari, tap Share, then \"Add to Home Screen\".",
+    "help_other": "Open the browser ⋮ menu, then \"Install app\" or \"Add to Home Screen\".",
+    "button": "Install",
+    "later": "Later"
   },
   "auth": {
-    "register_title": "Create an account",
-    "message_to_title": "Message {{name}}",
-    "confirm_email_title": "Confirm your email",
-    "login_title": "Log in",
-    "forgot_title": "Forgot password",
-    "forgot_sent_title": "Email sent",
-    "account_type": "Account type",
-    "account_public": "Public Account (Visible)",
-    "account_private": "Private Account",
-    "full_name": "Full name",
-    "full_name_placeholder": "Ex: Sébastien Ebo",
-    "email": "Email address",
-    "email_placeholder": "example@email.com",
-    "password": "Password",
-    "password_placeholder": "Minimum 6 characters",
-    "password_login_placeholder": "Your password",
-    "your_objective": "Your objective",
-    "objective_desc": "Objective description",
-    "objective_placeholder": "Clearly describe the relationship you are looking for...",
-    "register_btn": "Sign up",
-    "login_btn": "Log in",
-    "already_registered": "Already registered? Log in",
-    "no_account": "No account yet? Sign up",
-    "forgot_link": "Forgot password?",
-    "check_inbox": "Check your inbox",
-    "confirm_sent_desc": "A confirmation email has been sent to {{email}}. Open the link in the email to activate your account, then log in.",
-    "go_to_login": "Go to login",
-    "resend_confirmation": "Resend confirmation email",
-    "resend_success": "A new confirmation email has just been sent.",
-    "resend_error": "Unable to resend email.",
-    "forgot_desc": "Enter your email address to receive a password reset link.",
-    "send_email_btn": "Send email",
-    "back_to_login": "Back to login",
-    "reset_link_sent": "Reset link sent",
-    "reset_sent_desc": "Check your inbox ({{email}}) and click the link to set your new password.",
-    "register_error": "Registration failed.",
-    "login_error": "Invalid credentials.",
-    "forgot_error": "Error during request."
+    "categories": {
+      "business": "Business",
+      "love": "Love",
+      "friendship": "Friendship"
+    },
+    "errors": {
+      "accept_terms": "Please read and accept the terms of use.",
+      "register_failed": "Registration failed.",
+      "resend_failed": "Unable to resend the email.",
+      "login_failed": "Invalid credentials.",
+      "forgot_failed": "Error while processing the request."
+    },
+    "alerts": {
+      "email_sent_title": "Email sent",
+      "email_sent_body": "A new confirmation email has just been sent."
+    },
+    "titles": {
+      "write_to": "Message {{name}}",
+      "create_account": "Create an account",
+      "confirm_email": "Confirm your email",
+      "login": "Sign in",
+      "forgot_password": "Forgot password",
+      "email_sent": "Email sent"
+    },
+    "labels": {
+      "email": "Email Address",
+      "account_type": "Account type",
+      "public_account": "Public Account (Visible)",
+      "private_account": "Private Account",
+      "full_name": "Full name",
+      "password": "Password",
+      "objective": "Your goal",
+      "objective_description": "Describe your goal"
+    },
+    "placeholders": {
+      "email": "example@email.com",
+      "full_name": "E.g. Sébastien Ebo",
+      "password_register": "Minimum 6 characters",
+      "password_login": "Your password",
+      "objective_description": "Clearly describe the relationship you are looking for..."
+    },
+    "terms": {
+      "a11y_label": "Accept terms",
+      "prefix": "I have read and agree to the ",
+      "link": "terms of use, rules, and privacy policy",
+      "suffix": "."
+    },
+    "buttons": {
+      "register": "Sign up",
+      "login": "Sign in",
+      "send_email": "Send email",
+      "go_to_login": "Go to sign in",
+      "back_to_login": "Back to sign in"
+    },
+    "links": {
+      "already_registered": "Already have an account? Sign in",
+      "no_account": "Don't have an account yet? Sign up",
+      "forgot_password": "Forgot password?",
+      "resend_confirmation": "Resend confirmation email"
+    },
+    "confirm_sent": {
+      "title": "Check your inbox",
+      "body_prefix": "A confirmation email has been sent to ",
+      "body_suffix": ". Open the link in the email to activate your account, then sign in."
+    },
+    "forgot": {
+      "helper": "Enter your email address to receive a password reset link."
+    },
+    "forgot_sent": {
+      "title": "Reset link sent",
+      "body_prefix": "Check your inbox (",
+      "body_suffix": ") and click the link you received to set your new password."
+    }
+  },
+  "feed": {
+    "brand_subtitle": "Business • Love • Friendship",
+    "a11y": {
+      "friends_messages": "Friends and messages",
+      "notifications": "Notifications",
+      "my_profile": "My profile",
+      "logout": "Log out",
+      "clear_search": "Clear search",
+      "change_language": "Change language"
+    },
+    "buttons": {
+      "login": "Sign in",
+      "register": "Sign up",
+      "retry": "Retry",
+      "refresh": "Refresh",
+      "all": "All"
+    },
+    "search_placeholder": "Search by full name...",
+    "loading_profiles": "Loading public profiles...",
+    "errors": {
+      "load_profiles": "Error loading profiles.",
+      "server_unreachable": "Unable to reach the server."
+    },
+    "logout_confirm": {
+      "title": "Log out",
+      "body": "Do you want to log out of your account?",
+      "cancel": "Cancel",
+      "confirm": "Log out"
+    },
+    "self_chat": {
+      "title": "Information",
+      "body": "You cannot start a conversation with yourself."
+    },
+    "empty": {
+      "no_search_results": "No profiles match your search.",
+      "all_seen_title": "You've seen all profiles!",
+      "all_seen_all": "New profiles are coming soon. In the meantime, check out the announcements below.",
+      "all_seen_category": "Try another category or browse the announcements below.",
+      "no_public_profiles": "No public account matches this filter."
+    },
+    "announcements_count": "Announcements ({{count}})",
+    "end_of_list": {
+      "title": "You've reached the end of the feed",
+      "body": "There are no more profiles or announcements for now. Check back soon!"
+    },
+    "language_modal_title": "Choose language"
   }
 }
