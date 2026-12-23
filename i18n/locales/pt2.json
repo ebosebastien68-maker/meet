@@ -28,6 +28,12 @@
     "serviceUnavailable": "Serviço temporariamente indisponível.",
     "serviceUnavailableShort": "Serviço temporariamente indisponível",
     "sessionExpired": "Sessão expirada.",
+        "like_this": "Curtir",
+    "liked_this": "Curtido",
+    "likes": "curtidas",
+    "comments_tab": "Comentários",
+    "likes_tab": "Curtidas",
+    "login_to_interact": "Entre para interagir"
     "uploadAuthError": "Não foi possível obter autorização para enviar o arquivo.",
     "uploadFailed": "Falha ao enviar o arquivo para o armazenamento.",
     "permissionRequired": "Permissão necessária",
