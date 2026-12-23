@@ -31,6 +31,17 @@ const SESSION_STORAGE_KEY = '@new_relation_user_session';
 const DRAFT_STORAGE_PREFIX = '@new_relation_slug_draft:';
 const MAX_VOICE_SECONDS = 120;
 
+const LANGUAGE_LABELS: Record<string, string> = {
+  fr: 'Français',
+  en: 'English',
+  es: 'Español',
+  pt: 'Português',
+  ar: 'العربية',
+  de: 'Deutsch',
+  it: 'Italiano',
+  zh: '中文',
+};
+
 type ObjectiveCategory = 'business' | 'love' | 'friendship';
 
 const CATEGORY_CONFIG: Record<
@@ -329,6 +340,9 @@ export default function PublicSlugProfileScreen() {
   const [reopenAfterTerms, setReopenAfterTerms] = useState(false);
   const [termsVisible, setTermsVisible] = useState(false);
 
+  const [langModalVisible, setLangModalVisible] = useState(false);
+  const [currentLang, setCurrentLang] = useState<string>(i18next.language || 'fr');
+
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSec, setRecordingSec] = useState(0);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
@@ -369,6 +383,17 @@ export default function PublicSlugProfileScreen() {
   const notifyError = (message: string) => {
     if (Platform.OS === 'web') window.alert(message);
     else Alert.alert('Erreur', message);
+  };
+
+  const handleSelectLanguage = async (lang: AppLanguage) => {
+    try {
+      await i18next.changeLanguage(lang);
+      await saveStoredLanguage(lang);
+      setCurrentLang(lang);
+      setLangModalVisible(false);
+    } catch {
+      setLangModalVisible(false);
+    }
   };
 
   const draftKey = profile?.id
@@ -1062,6 +1087,7 @@ export default function PublicSlugProfileScreen() {
       ) {
         i18next.changeLanguage(accountLanguage);
         saveStoredLanguage(accountLanguage as AppLanguage);
+        setCurrentLang(accountLanguage);
       }
       await AsyncStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(loggedSession));
       setModalStep('compose');
@@ -1605,7 +1631,15 @@ export default function PublicSlugProfileScreen() {
           <Text style={styles.backText}>Tous les profils</Text>
         </TouchableOpacity>
 
-        <View style={{ flexDirection: 'row', gap: 4 }}>
+        <View style={{ flexDirection: 'row', gap: 4, alignItems: 'center' }}>
+          <TouchableOpacity
+            style={styles.langBtn}
+            accessibilityLabel="Changer la langue"
+            onPress={() => setLangModalVisible(true)}
+          >
+            <Ionicons name="language-outline" size={18} color="#93C5FD" />
+            <Text style={styles.langBtnText}>{currentLang.toUpperCase()}</Text>
+          </TouchableOpacity>
           <TouchableOpacity
             style={styles.topIconBtn}
             accessibilityLabel="Partager le profil"
@@ -2060,6 +2094,43 @@ export default function PublicSlugProfileScreen() {
           <Text style={styles.primaryBtnText}>Envoyer un message</Text>
         </TouchableOpacity>
       </View>
+
+      <Modal
+        visible={langModalVisible}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setLangModalVisible(false)}
+      >
+        <View style={styles.reportOverlay}>
+          <View style={styles.reportCard}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Choisir la langue</Text>
+              <TouchableOpacity onPress={() => setLangModalVisible(false)}>
+                <Ionicons name="close" size={24} color="#94A3B8" />
+              </TouchableOpacity>
+            </View>
+            <View style={{ gap: 8 }}>
+              {(SUPPORTED_LANGUAGES as readonly AppLanguage[]).map((lang) => {
+                const isActive = currentLang === lang;
+                return (
+                  <TouchableOpacity
+                    key={lang}
+                    style={[styles.langOptionRow, isActive && styles.langOptionRowActive]}
+                    onPress={() => handleSelectLanguage(lang)}
+                  >
+                    <Text
+                      style={[styles.langOptionText, isActive && styles.langOptionTextActive]}
+                    >
+                      {LANGUAGE_LABELS[lang] || lang.toUpperCase()}
+                    </Text>
+                    {isActive && <Ionicons name="checkmark-circle" size={20} color="#3B82F6" />}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       <Modal
         visible={Boolean(zoomImageUrl)}
@@ -2811,6 +2882,46 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  langBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: 'rgba(59, 130, 246, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(59, 130, 246, 0.3)',
+  },
+  langBtnText: {
+    color: '#93C5FD',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  langOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 12,
+    backgroundColor: '#070E26',
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.2)',
+  },
+  langOptionRowActive: {
+    backgroundColor: 'rgba(59, 130, 246, 0.18)',
+    borderColor: '#3B82F6',
+  },
+  langOptionText: {
+    color: '#CBD5E1',
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  langOptionTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '800',
   },
 
   pageScroll: { flexGrow: 1 },
