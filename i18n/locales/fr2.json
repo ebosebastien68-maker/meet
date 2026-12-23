@@ -26,6 +26,12 @@
   },
   "announcement": {
     "serviceUnavailable": "Service momentanément indisponible.",
+        "like_this": "J'aime",
+    "liked_this": "Aimé",
+    "likes": "j'aime",
+    "comments_tab": "Commentaires",
+    "likes_tab": "J'aime",
+    "login_to_interact": "Connectez-vous pour interagir"
     "serviceUnavailableShort": "Service momentanément indisponible",
     "sessionExpired": "Session expirée.",
     "uploadAuthError": "Impossible d’obtenir l’autorisation d’upload.",
