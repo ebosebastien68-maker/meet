@@ -410,14 +410,14 @@
         "paragraphs": [
           "Permitido: «Busco un socio para una tienda; este es mi rol, el presupuesto previsto y los riesgos.» Prohibido: «Envía tu dinero hoy, la ganancia está garantizada.»",
           "Permitido: ofrecer un curso indicando contenido, precio y formador. Prohibido: inventar un título, socio o testimonios.",
-          "Antes de firmar o pagar, pide un documento escrito, verifica la existencia del negocio, reúnete en un lugar seguro y pide consejo profesional. Nunca entregues un documento de identidad sin saber por qué ni cómo se usará."
+          "Antes de firmar o pagar, pide un documento escrito, verifica la existencia del negocio, reúnete en un lugar seguro y pide consejo profesional. Nunca entregues documento de identidad sin saber por qué ni cómo se usará."
         ]
       },
       {
         "title": "34. Ejemplos en amor y amistad",
         "paragraphs": [
           "Permitido: «Busco una relación seria y deseo tomarme el tiempo para conocernos.» Prohibido: ocultar una intención comercial detrás de una declaración de amor.",
-          "Si una persona dice no, deja de responder o pide que pares, detente. No la contactes con otra cuenta, no busques a sus familiares ni vayas a su casa.",
+          "Si una persona dice no, deja de responder o pide que pares, detente. No la contactes por otra cuenta, no busques a sus familiares ni vayas a su casa.",
           "Un regalo, invitación o ayuda no da derecho a nada a cambio: ni relación, ni encuentro, ni foto, ni favor."
         ]
       },
@@ -425,13 +425,13 @@
         "title": "35. Personas en dificultad y solidaridad",
         "paragraphs": [
           "MEET fomenta el consejo, el intercambio de habilidades y el apoyo. Aprovecharse de la pobreza, enfermedad, discapacidad, soledad o duelo de alguien está estrictamente prohibido.",
-          "Ninguna ayuda debe intercambiarse por favores sexuales, silencio o trabajo forzado. Las colectas engañosas están prohibidas. Antes de donar, verifica la situación y el uso anunciado de los fondos. MEET no garantiza las solicitudes de ayuda publicadas por miembros."
+          "Ninguna ayuda deve intercambiarse por favores sexuales, silencio o trabajo forzado. Las colectas engañosas están prohibidas. Antes de donar, verifica la situación y el uso anunciado de los fondos. MEET no garantiza las solicitudes de ayuda publicadas por miembros."
         ]
       },
       {
-        "title": "36. En caso de cuenta hackeada",
+        "title": "36. En caso de conta hackeada",
         "paragraphs": [
-          "Cambia inmediatamente tu contraseña y la de tu correo electrónico. Avisa a tus contactos que no respondan a solicitudes sospechosas. Escríbenos indicando la fecha en que perdiste el acceso y las acciones que no reconoces.",
+          "Cambia inmediatamente tu contraseña y la de tu correo electrónico. Avisa a tus contactos para que no respondan a solicitudes sospechosas. Escríbenos indicando la fecha en que perdiste el acceso y las acciones que no reconoces.",
           "Podemos pedir pruebas de que la cuenta te pertenece y bloquearla durante esa verificación. Nunca envíes tu contraseña."
         ]
       },
@@ -444,3 +444,4 @@
       }
     ]
   }
+}
