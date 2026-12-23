@@ -1,4 +1,4 @@
-// locales/fr.json
+
 {
   "install": {
     "title": "Installez MEET",
@@ -129,5 +129,97 @@
       "body": "Il n’y a plus de profils ni d’annonces pour le moment. Revenez bientôt !"
     },
     "language_modal_title": "Choisir la langue"
+  },
+  // locales/fr.json (sections à ajouter)
+{
+  "announcement": {
+    "badge": "Annonce",
+    "watch_video": "Voir la vidéo",
+    "watch_video_n": "Voir la vidéo {{index}}",
+    "likes": "Likes",
+    "like_this": "Liker cette annonce",
+    "unlike_this": "Retirer mon like",
+    "comments_tab": "Commentaires ({{count}})",
+    "likes_tab": "Likes ({{count}})",
+    "empty_likes": "Aucun like pour le moment.",
+    "empty_comments": "Aucun commentaire sur cette annonce.",
+    "default_user": "Utilisateur",
+    "reply": "Répondre",
+    "replying_to": "Réponse à {{name}}",
+    "placeholder_reply": "Écrire une réponse...",
+    "placeholder_comment": "Écrire un commentaire...",
+    "login_to_interact": "Connectez-vous pour liker ou commenter",
+    "a11y": {
+      "like": "Liker l'annonce",
+      "view_likes": "Voir les likes",
+      "comments": "Commentaires de l'annonce",
+      "close_image": "Fermer l'image"
+    },
+    "errors": {
+      "load_incomplete": "Chargement incomplet.",
+      "load_failed": "Chargement impossible.",
+      "like_failed": "Impossible de modifier le like.",
+      "send_failed": "Envoi impossible.",
+      "publish_failed": "Impossible de publier le message.",
+      "delete_failed": "Suppression impossible."
+    }
+  },
+  "profile_card": {
+    "error_title": "Erreur",
+    "new_badge": "Nouveau",
+    "online": "• En ligne",
+    "objective_label": "OBJECTIF",
+    "no_description": "Aucune description renseignée.",
+    "message_btn": "Message",
+    "send_message_btn": "Envoyer un message",
+    "full_profile": "Profil complet",
+    "shrink": "Rétrécir",
+    "stars_tab": "Étoiles ({{count}})",
+    "comments_tab": "Commentaires ({{count}})",
+    "stars_summary": "{{sum}} étoiles reçues · {{count}} avis (moy. {{avg}})",
+    "your_rating": "Votre note",
+    "login_to_rate": "Connectez-vous pour noter ce profil",
+    "remove_rating": "Retirer ma note",
+    "empty_stars": "Aucune note pour le moment.",
+    "empty_comments": "Aucun commentaire. Soyez le premier à commenter.",
+    "default_user": "Utilisateur",
+    "reply": "Répondre",
+    "replying_to": "Réponse à {{name}}",
+    "placeholder_reply": "Écrire une réponse...",
+    "placeholder_comment": "Écrire un commentaire...",
+    "login_to_interact": "Connectez-vous pour noter ou commenter",
+    "share_intro": "Découvrez le profil de {{name}} pour répondre à son objectif :",
+    "share_copied": "Message copié :\n{{message}}",
+    "report": {
+      "default_reason": "Signalement utilisateur",
+      "title": "Signalement",
+      "confirm_title": "Confirmer le signalement",
+      "confirm_prefix": "Êtes-vous sûr de vouloir signaler le profil de ",
+      "confirm_suffix": " ? À partir de 3 signalements, ce profil sera automatiquement masqué.",
+      "cancel": "Annuler",
+      "confirm_btn": "Oui, signaler",
+      "success_default": "Profil signalé."
+    },
+    "a11y": {
+      "star_one": "{{count}} étoile",
+      "star_other": "{{count}} étoiles",
+      "share": "Partager le profil",
+      "report": "Signaler",
+      "view_stars": "Voir les étoiles",
+      "comments": "Commentaires",
+      "expand": "Agrandir le profil"
+    },
+    "errors": {
+      "report_failed": "Signalement impossible.",
+      "report_error": "Impossible de signaler ce profil.",
+      "load_interactions": "Impossible de charger les interactions.",
+      "set_star": "Impossible d’enregistrer la note.",
+      "delete_star": "Impossible de retirer la note.",
+      "send_reply": "Impossible d’envoyer la réponse.",
+      "send_comment": "Impossible d’envoyer le commentaire.",
+      "publish_failed": "Impossible de publier le message.",
+      "delete_failed": "Suppression impossible."
+    }
   }
 }
+
