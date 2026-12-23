@@ -14,11 +14,19 @@ import {
   ScrollView,
   Alert,
   Image,
+  Modal,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useFocusEffect } from 'expo-router';
+import { useTranslation } from 'react-i18next';
 import { API_BASE_URL } from '../lib/api';
+import i18next from '../i18n';
+import {
+  SUPPORTED_LANGUAGES,
+  AppLanguage,
+  saveStoredLanguage,
+} from '../services/storage';
 import AuthModal, {
   CATEGORY_CONFIG,
   ObjectiveCategory,
@@ -42,6 +50,13 @@ const ANNOUNCEMENTS_PAGE_SIZE = 10;
 const ANNOUNCEMENT_INTERVAL = 3;
 
 const CARD_GAP = 14;
+
+const LANGUAGE_LABELS: Record<AppLanguage, string> = {
+  fr: 'Français',
+  en: 'English',
+  es: 'Español',
+  pt: 'Português',
+};
 
 type FeedEntry =
   | { type: 'profile'; key: string; data: PublicProfile }
@@ -105,6 +120,7 @@ async function clearUserFeedCache(userId: string | null) {
 
 export default function FeedScreen() {
   const router = useRouter();
+  const { t, i18n } = useTranslation();
 
   const [profiles, setProfiles] = useState<PublicProfile[]>([]);
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
@@ -128,6 +144,8 @@ export default function FeedScreen() {
   const [authInitialAccountType, setAuthInitialAccountType] = useState<AccountType>('public');
   const [pendingChatTarget, setPendingChatTarget] = useState<PublicProfile | null>(null);
 
+  const [langModalVisible, setLangModalVisible] = useState<boolean>(false);
+
   const requestSeqRef = useRef<number>(0);
   const hasMountedRef = useRef<boolean>(false);
   const loadingMoreRef = useRef<boolean>(false);
@@ -139,6 +157,33 @@ export default function FeedScreen() {
   useEffect(() => {
     hasDataRef.current = profiles.length > 0 || announcements.length > 0;
   }, [profiles.length, announcements.length]);
+
+  const handleSelectLanguage = async (lang: AppLanguage) => {
+    setLangModalVisible(false);
+    if (lang === i18n.language) return;
+    await i18next.changeLanguage(lang);
+    await saveStoredLanguage(lang);
+    if (session?.access_token) {
+      try {
+        const updatedSession: AuthSession = {
+          ...session,
+          profile: session.profile ? { ...session.profile, language: lang } : session.profile,
+        };
+        setSession(updatedSession);
+        await AsyncStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(updatedSession));
+        await fetch(`${API_BASE_URL}/profile`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${session.access_token}`,
+          },
+          body: JSON.stringify({ action: 'update', language: lang }),
+        });
+      } catch {
+        // Ignorer
+      }
+    }
+  };
 
   const applyCachePayload = useCallback((cached: FeedCachePayload) => {
     setProfiles(cached.profiles);
@@ -281,7 +326,7 @@ export default function FeedScreen() {
         ]);
 
         if (!profilesRes.ok) {
-          throw new Error(profilesRes.json.error || 'Erreur lors du chargement des profils.');
+          throw new Error(profilesRes.json.error || t('feed.errors.load_profiles'));
         }
 
         if (seq !== requestSeqRef.current) return;
@@ -326,7 +371,7 @@ export default function FeedScreen() {
       } catch (err: any) {
         if (seq !== requestSeqRef.current) return;
         if (!showedCache) {
-          setFetchError(err.message || 'Impossible de contacter le serveur.');
+          setFetchError(err.message || t('feed.errors.server_unreachable'));
         }
       } finally {
         if (seq === requestSeqRef.current) {
@@ -336,7 +381,7 @@ export default function FeedScreen() {
         }
       }
     },
-    [selectedCategory, searchQuery, session?.access_token, session?.user?.id, fetchUnreadCount, applyCachePayload]
+    [selectedCategory, searchQuery, session?.access_token, session?.user?.id, fetchUnreadCount, applyCachePayload, t]
   );
 
   const loadMoreFeed = useCallback(async () => {
@@ -441,9 +486,9 @@ export default function FeedScreen() {
       return;
     }
 
-    Alert.alert('Déconnexion', 'Voulez-vous vous déconnecter de votre compte ?', [
-      { text: 'Annuler', style: 'cancel' },
-      { text: 'Déconnexion', style: 'destructive', onPress: performLogout },
+    Alert.alert(t('feed.logout_confirm.title'), t('feed.logout_confirm.body'), [
+      { text: t('feed.logout_confirm.cancel'), style: 'cancel' },
+      { text: t('feed.logout_confirm.confirm'), style: 'destructive', onPress: performLogout },
     ]);
   };
 
@@ -536,7 +581,7 @@ export default function FeedScreen() {
   const handleOpenChat = (target: PublicProfile) => {
     if (session?.access_token) {
       if (session.user.id === target.id) {
-        notifyInfo('Information', 'Vous ne pouvez pas démarrer une conversation avec vous-même.');
+        notifyInfo(t('feed.self_chat.title'), t('feed.self_chat.body'));
         return;
       }
       markSeen(target.id);
@@ -685,14 +730,22 @@ export default function FeedScreen() {
       <View style={styles.header}>
         <View>
           <Text style={styles.brandTitle}>MEET</Text>
-          <Text style={styles.brandSubtitle}>Affaires • Amour • Amitié</Text>
+          <Text style={styles.brandSubtitle}>{t('feed.brand_subtitle')}</Text>
         </View>
 
         {session ? (
           <View style={styles.headerActions}>
             <TouchableOpacity
               style={styles.iconActionBtn}
-              accessibilityLabel="Amis et messages"
+              accessibilityLabel={t('feed.a11y.change_language')}
+              onPress={() => setLangModalVisible(true)}
+            >
+              <Ionicons name="language" size={18} color="#FFFFFF" />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.iconActionBtn}
+              accessibilityLabel={t('feed.a11y.friends_messages')}
               onPress={() => router.push('/conversations')}
             >
               <Ionicons name="people" size={19} color="#FFFFFF" />
@@ -707,7 +760,7 @@ export default function FeedScreen() {
 
             <TouchableOpacity
               style={styles.iconActionBtn}
-              accessibilityLabel="Notifications"
+              accessibilityLabel={t('feed.a11y.notifications')}
               onPress={() => router.push('/notifications')}
             >
               <Ionicons name="notifications" size={19} color="#FFFFFF" />
@@ -715,7 +768,7 @@ export default function FeedScreen() {
 
             <TouchableOpacity
               style={styles.iconActionBtn}
-              accessibilityLabel="Mon profil"
+              accessibilityLabel={t('feed.a11y.my_profile')}
               onPress={() => router.push('/profile')}
             >
               {session.profile?.avatar_url ? (
@@ -730,7 +783,7 @@ export default function FeedScreen() {
 
             <TouchableOpacity
               style={styles.logoutIconBtn}
-              accessibilityLabel="Déconnexion"
+              accessibilityLabel={t('feed.a11y.logout')}
               onPress={handleLogout}
             >
               <Ionicons name="log-out-outline" size={19} color="#FCA5A5" />
@@ -739,16 +792,23 @@ export default function FeedScreen() {
         ) : (
           <View style={styles.headerActions}>
             <TouchableOpacity
+              style={styles.iconActionBtn}
+              accessibilityLabel={t('feed.a11y.change_language')}
+              onPress={() => setLangModalVisible(true)}
+            >
+              <Ionicons name="language" size={18} color="#FFFFFF" />
+            </TouchableOpacity>
+            <TouchableOpacity
               style={styles.loginBtn}
               onPress={() => openAuthModal('login', null)}
             >
-              <Text style={styles.loginBtnText}>Connexion</Text>
+              <Text style={styles.loginBtnText}>{t('feed.buttons.login')}</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.registerBtn}
               onPress={() => openAuthModal('register', null, 'public')}
             >
-              <Text style={styles.registerBtnText}>Inscription</Text>
+              <Text style={styles.registerBtnText}>{t('feed.buttons.register')}</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -759,7 +819,7 @@ export default function FeedScreen() {
           <Ionicons name="search" size={18} color="#64748B" />
           <TextInput
             style={styles.searchInput}
-            placeholder="Rechercher par nom complet..."
+            placeholder={t('feed.search_placeholder')}
             placeholderTextColor="#64748B"
             value={searchQuery}
             onChangeText={setSearchQuery}
@@ -777,7 +837,7 @@ export default function FeedScreen() {
           {searching && <ActivityIndicator size="small" color="#3B82F6" />}
           {searchQuery.length > 0 && (
             <TouchableOpacity
-              accessibilityLabel="Effacer la recherche"
+              accessibilityLabel={t('feed.a11y.clear_search')}
               onPress={() => setSearchQuery('')}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
@@ -801,7 +861,7 @@ export default function FeedScreen() {
                 selectedCategory === 'all' && styles.filterChipTextActive,
               ]}
             >
-              Tous
+              {t('feed.buttons.all')}
             </Text>
           </TouchableOpacity>
 
@@ -821,7 +881,7 @@ export default function FeedScreen() {
                   style={{ marginRight: 6 }}
                 />
                 <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
-                  {cfg.label}
+                  {t(cfg.label)}
                 </Text>
               </TouchableOpacity>
             );
@@ -832,7 +892,7 @@ export default function FeedScreen() {
       {loading ? (
         <View style={styles.centerState}>
           <ActivityIndicator size="large" color="#3B82F6" />
-          <Text style={styles.stateText}>Chargement des profils publics...</Text>
+          <Text style={styles.stateText}>{t('feed.loading_profiles')}</Text>
         </View>
       ) : fetchError ? (
         <View style={styles.centerState}>
@@ -848,7 +908,7 @@ export default function FeedScreen() {
               })
             }
           >
-            <Text style={styles.retryButtonText}>Réessayer</Text>
+            <Text style={styles.retryButtonText}>{t('feed.buttons.retry')}</Text>
           </TouchableOpacity>
         </View>
       ) : (
@@ -890,7 +950,7 @@ export default function FeedScreen() {
             searchQuery.trim() ? (
               <View style={[styles.centerState, { width: '100%' }]}>
                 <Ionicons name="search-outline" size={44} color="#64748B" />
-                <Text style={styles.stateText}>Aucun profil ne correspond à votre recherche.</Text>
+                <Text style={styles.stateText}>{t('feed.empty.no_search_results')}</Text>
               </View>
             ) : (
               <>
@@ -898,19 +958,17 @@ export default function FeedScreen() {
                   {session ? (
                     <>
                       <Ionicons name="checkmark-done-circle-outline" size={46} color="#10B981" />
-                      <Text style={styles.allSeenTitle}>Vous avez vu tous les profils !</Text>
+                      <Text style={styles.allSeenTitle}>{t('feed.empty.all_seen_title')}</Text>
                       <Text style={styles.stateText}>
                         {selectedCategory === 'all'
-                          ? 'De nouveaux profils arrivent bientôt. En attendant, découvrez les annonces ci-dessous.'
-                          : 'Essayez une autre catégorie ou consultez les annonces ci-dessous.'}
+                          ? t('feed.empty.all_seen_all')
+                          : t('feed.empty.all_seen_category')}
                       </Text>
                     </>
                   ) : (
                     <>
                       <Ionicons name="people-outline" size={40} color="#64748B" />
-                      <Text style={styles.stateText}>
-                        Aucun compte public ne correspond à ce filtre.
-                      </Text>
+                      <Text style={styles.stateText}>{t('feed.empty.no_public_profiles')}</Text>
                     </>
                   )}
                   <TouchableOpacity
@@ -919,7 +977,7 @@ export default function FeedScreen() {
                       loadFeed({ isRefresh: true, category: selectedCategory, search: searchQuery })
                     }
                   >
-                    <Text style={styles.retryButtonText}>Actualiser</Text>
+                    <Text style={styles.retryButtonText}>{t('feed.buttons.refresh')}</Text>
                   </TouchableOpacity>
                 </View>
 
@@ -928,7 +986,7 @@ export default function FeedScreen() {
                     <View style={styles.announcementsSectionHeader}>
                       <Ionicons name="megaphone" size={16} color="#F59E0B" />
                       <Text style={styles.announcementsSectionTitle}>
-                        Annonces ({announcements.length})
+                        {t('feed.announcements_count', { count: announcements.length })}
                       </Text>
                     </View>
                     {announcements.map((ann) => (
@@ -968,10 +1026,8 @@ export default function FeedScreen() {
                 session && (
                   <View style={styles.endOfListBox}>
                     <Ionicons name="checkmark-done-circle-outline" size={30} color="#10B981" />
-                    <Text style={styles.allSeenTitle}>Vous avez parcouru tout le fil</Text>
-                    <Text style={styles.stateText}>
-                      Il n’y a plus de profils ni d’annonces pour le moment. Revenez bientôt !
-                    </Text>
+                    <Text style={styles.allSeenTitle}>{t('feed.end_of_list.title')}</Text>
+                    <Text style={styles.stateText}>{t('feed.end_of_list.body')}</Text>
                   </View>
                 )}
             </>
@@ -989,6 +1045,38 @@ export default function FeedScreen() {
         onLoginSuccess={handleAuthLoginSuccess}
       />
 
+      {/* MODALE LANGUE */}
+      <Modal
+        visible={langModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setLangModalVisible(false)}
+      >
+        <TouchableOpacity
+          style={styles.langOverlay}
+          activeOpacity={1}
+          onPress={() => setLangModalVisible(false)}
+        >
+          <View style={styles.langCard}>
+            <Text style={styles.langTitle}>{t('feed.language_modal_title')}</Text>
+            {SUPPORTED_LANGUAGES.map((code) => {
+              const selected = i18n.language === code;
+              return (
+                <TouchableOpacity
+                  key={code}
+                  style={[styles.langOption, selected && styles.langOptionActive]}
+                  onPress={() => handleSelectLanguage(code)}
+                >
+                  <Text style={[styles.langOptionText, selected && styles.langOptionTextActive]}>
+                    {LANGUAGE_LABELS[code]}
+                  </Text>
+                  {selected && <Ionicons name="checkmark" size={18} color="#3B82F6" />}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </TouchableOpacity>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -1215,6 +1303,53 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   retryButtonText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  langOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(3, 7, 18, 0.78)',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  langCard: {
+    backgroundColor: '#0D1B4B',
+    borderRadius: 18,
+    padding: 18,
+    borderWidth: 1,
+    borderColor: 'rgba(59, 130, 246, 0.35)',
+    maxWidth: 340,
+    width: '100%',
+    alignSelf: 'center',
+    gap: 8,
+  },
+  langTitle: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '800',
+    marginBottom: 4,
+  },
+  langOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    backgroundColor: '#070E26',
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.2)',
+  },
+  langOptionActive: {
+    borderColor: '#3B82F6',
+    backgroundColor: 'rgba(59, 130, 246, 0.16)',
+  },
+  langOptionText: {
+    color: '#CBD5E1',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  langOptionTextActive: {
     color: '#FFFFFF',
     fontWeight: '700',
   },
