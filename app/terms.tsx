@@ -2,11 +2,12 @@
 import React, { useRef } from 'react';
 import { Linking, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
+import { useTranslation } from 'react-i18next';
 
 const CONTACT_URL = 'https://contact-me-buisness.world/meet';
 
 // Chaque section : [titre, paragraphes]
-const SECTIONS: [string, string[]][] = [
+const DEFAULT_SECTIONS: [string, string[]][] = [
   ['1. Objet et acceptation', [
     'MEET, « Là où les objectifs se rencontrent », met en relation des personnes autour de trois objectifs : les affaires, l’amour et l’amitié.',
     'Ce document réunit les conditions d’utilisation, les règles de la communauté et la politique de confidentialité. Il s’applique aux visiteurs comme aux membres, sur le site, l’application installée et tout service lié.',
@@ -170,6 +171,7 @@ const SECTIONS: [string, string[]][] = [
 ];
 
 export default function TermsScreen({ onBack }: { onBack?: () => void }) {
+  const { t } = useTranslation();
   const router = useRouter();
   const scroll = useRef<ScrollView>(null);
   const positions = useRef<number[]>([]);
@@ -179,15 +181,28 @@ export default function TermsScreen({ onBack }: { onBack?: () => void }) {
     else router.replace('/');
   };
 
+  const translatedSections = t('terms.sections', { returnObjects: true });
+  const sections: [string, string[]][] = Array.isArray(translatedSections) && translatedSections.length > 0
+    ? (translatedSections as { title: string; paragraphs: string[] }[]).map((s) => [s.title, s.paragraphs])
+    : DEFAULT_SECTIONS;
+
   return (
     <SafeAreaView style={styles.page}>
       {!onBack && <Stack.Screen options={{ headerShown: false }} />}
-      <Text style={styles.back} onPress={goBack}>‹ Retour</Text>
+      <Text style={styles.back} onPress={goBack}>
+        {t('terms.back', '‹ Retour')}
+      </Text>
       <ScrollView ref={scroll} contentContainerStyle={styles.content}>
-        <Text style={styles.title}>Règles, conditions et confidentialité de MEET</Text>
-        <Text style={styles.date}>Version du 23 décembre 2026</Text>
-        <Text style={styles.heading}>Sommaire</Text>
-        {SECTIONS.map(([title], i) => (
+        <Text style={styles.title}>
+          {t('terms.title', 'Règles, conditions et confidentialité de MEET')}
+        </Text>
+        <Text style={styles.date}>
+          {t('terms.date', 'Version du 23 décembre 2026')}
+        </Text>
+        <Text style={styles.heading}>
+          {t('terms.toc', 'Sommaire')}
+        </Text>
+        {sections.map(([title], i) => (
           <Text
             key={title}
             style={styles.link}
@@ -196,7 +211,7 @@ export default function TermsScreen({ onBack }: { onBack?: () => void }) {
             {title}
           </Text>
         ))}
-        {SECTIONS.map(([title, paragraphs], i) => (
+        {sections.map(([title, paragraphs], i) => (
           <View key={title} onLayout={(e) => { positions.current[i] = e.nativeEvent.layout.y; }}>
             <Text style={styles.heading}>{title}</Text>
             {paragraphs.map((p) => (
@@ -204,8 +219,12 @@ export default function TermsScreen({ onBack }: { onBack?: () => void }) {
             ))}
           </View>
         ))}
-        <Text style={styles.heading}>Contact et réclamations</Text>
-        <Text style={styles.link} onPress={() => Linking.openURL(CONTACT_URL)}>{CONTACT_URL}</Text>
+        <Text style={styles.heading}>
+          {t('terms.contactHeading', 'Contact et réclamations')}
+        </Text>
+        <Text style={styles.link} onPress={() => Linking.openURL(CONTACT_URL)}>
+          {CONTACT_URL}
+        </Text>
       </ScrollView>
     </SafeAreaView>
   );
