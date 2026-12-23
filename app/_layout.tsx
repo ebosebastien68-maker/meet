@@ -4,6 +4,7 @@ import { AppState, AppStateStatus } from 'react-native';
 import { Stack } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { io, Socket } from 'socket.io-client';
+import '../i18n';
 import { API_BASE_URL } from '../lib/api';
 
 const SESSION_STORAGE_KEY = '@new_relation_user_session';
