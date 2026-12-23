@@ -28,6 +28,12 @@
     "serviceUnavailable": "Servicio temporalmente no disponible.",
     "serviceUnavailableShort": "Servicio temporalmente no disponible",
     "sessionExpired": "Sesión expirada.",
+        "like_this": "Me gusta",
+    "liked_this": "Te gusta",
+    "likes": "me gusta",
+    "comments_tab": "Comentarios",
+    "likes_tab": "Me gusta",
+    "login_to_interact": "Inicia sesión para interactuar"
     "uploadAuthError": "No se pudo obtener autorización para subir el archivo.",
     "uploadFailed": "Error al subir el archivo al almacenamiento.",
     "permissionRequired": "Permiso requerido",
