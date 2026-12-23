@@ -130,7 +130,6 @@
     },
     "language_modal_title": "Escolher idioma"
   },
-{
   "announcement": {
     "badge": "Anúncio",
     "watch_video": "Ver vídeo",
@@ -218,8 +217,8 @@
       "send_comment": "Não foi possível enviar o comentário.",
       "publish_failed": "Não foi possível publicar a mensagem.",
       "delete_failed": "Não foi possível excluir."
-    },
-{
+    }
+  },
   "profile": {
     "header_title": "Meu perfil",
     "back": "Voltar",
@@ -314,5 +313,3 @@
     }
   }
 }
-
-
