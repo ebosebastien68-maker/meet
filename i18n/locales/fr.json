@@ -131,7 +131,7 @@
     "language_modal_title": "Choisir la langue"
   },
 {
-  "announcement": {
+  "announcement": 
     "badge": "Annonce",
     "watch_video": "Voir la vidéo",
     "watch_video_n": "Voir la vidéo {{index}}",
