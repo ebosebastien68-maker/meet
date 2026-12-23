@@ -130,7 +130,6 @@
     },
     "language_modal_title": "Elegir idioma"
   },
-  // locales/es.json (sections à ajouter)
 {
   "announcement": {
     "badge": "Anuncio",
@@ -220,7 +219,6 @@
       "publish_failed": "No se pudo publicar el mensaje.",
       "delete_failed": "No se pudo eliminar."
     },
-    // locales/es.json (section à ajouter)
 {
   "profile": {
     "header_title": "Mi perfil",
