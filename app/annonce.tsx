@@ -24,6 +24,9 @@ import { API_BASE_URL } from '../lib/api';
 const SESSION_STORAGE_KEY = '@new_relation_user_session';
 const MAX_PENDING_ANNOUNCEMENTS = 5;
 
+// Passer à true pour réactiver le service et toutes les requêtes
+const ANNOUNCEMENT_SERVICE_ENABLED = false;
+
 interface PendingAnnouncement {
   id: string;
   profile_id: string;
@@ -81,6 +84,9 @@ export default function AnnonceScreen() {
   const [deletingPendingId, setDeletingPendingId] = useState<string | null>(null);
 
   const callProfileBackend = async (body: Record<string, any>, token?: string | null) => {
+    if (!ANNOUNCEMENT_SERVICE_ENABLED) {
+      return { ok: false, json: { error: 'Service momentanément indisponible.' } };
+    }
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (token) headers.Authorization = `Bearer ${token}`;
     const res = await fetch(`${API_BASE_URL}/profile`, {
@@ -93,6 +99,7 @@ export default function AnnonceScreen() {
   };
 
   const loadPendingAnnouncements = async (token: string) => {
+    if (!ANNOUNCEMENT_SERVICE_ENABLED) return;
     setLoadingPending(true);
     try {
       const { ok, json } = await callProfileBackend(
@@ -123,7 +130,9 @@ export default function AnnonceScreen() {
           return;
         }
         setSession(parsed);
-        await loadPendingAnnouncements(parsed.access_token);
+        if (ANNOUNCEMENT_SERVICE_ENABLED) {
+          await loadPendingAnnouncements(parsed.access_token);
+        }
       } catch {
         router.replace('/');
       } finally {
@@ -137,6 +146,9 @@ export default function AnnonceScreen() {
     asset: ImagePicker.ImagePickerAsset,
     context: 'announcement_image' | 'announcement_video'
   ): Promise<{ signed_url: string; path: string; public_url: string }> => {
+    if (!ANNOUNCEMENT_SERVICE_ENABLED) {
+      throw new Error('Service momentanément indisponible.');
+    }
     if (!session?.access_token) {
       throw new Error('Session expirée.');
     }
@@ -174,7 +186,7 @@ export default function AnnonceScreen() {
   };
 
   const pickAndUploadAnnouncementMedia = async (type: 'image' | 'video') => {
-    if (!session?.access_token || uploadingMedia) return;
+    if (!ANNOUNCEMENT_SERVICE_ENABLED || !session?.access_token || uploadingMedia) return;
     setAnnouncementError(null);
     setAnnouncementSuccess(null);
 
@@ -216,7 +228,7 @@ export default function AnnonceScreen() {
   };
 
   const handleCreatePendingAnnouncement = async () => {
-    if (!session?.access_token) return;
+    if (!ANNOUNCEMENT_SERVICE_ENABLED || !session?.access_token) return;
     setAnnouncementError(null);
     setAnnouncementSuccess(null);
 
@@ -272,7 +284,7 @@ export default function AnnonceScreen() {
   };
 
   const handleDeletePendingAnnouncement = async (pendingId: string) => {
-    if (!session?.access_token) return;
+    if (!ANNOUNCEMENT_SERVICE_ENABLED || !session?.access_token) return;
     setAnnouncementError(null);
     setDeletingPendingId(pendingId);
     try {
@@ -292,6 +304,8 @@ export default function AnnonceScreen() {
   };
 
   const pendingFull = pendingAnnouncements.length >= MAX_PENDING_ANNOUNCEMENTS;
+  const serviceDisabled = !ANNOUNCEMENT_SERVICE_ENABLED;
+  const inputsDisabled = serviceDisabled || pendingFull || creatingAnnouncement;
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -320,6 +334,15 @@ export default function AnnonceScreen() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
+          {serviceDisabled && (
+            <View style={styles.maintenanceBanner}>
+              <Ionicons name="construct-outline" size={22} color="#FCD34D" />
+              <Text style={styles.maintenanceBannerText}>
+                Service momentanément indisponible
+              </Text>
+            </View>
+          )}
+
           <View style={styles.announcementsHeaderRow}>
             <Text style={styles.colTitle}>Nouvelle annonce (validation requise)</Text>
             <View style={[styles.pendingBadge, pendingFull && styles.pendingBadgeFull]}>
@@ -341,7 +364,7 @@ export default function AnnonceScreen() {
             </View>
           )}
 
-          <View style={styles.announcementsRow}>
+          <View style={[styles.announcementsRow, serviceDisabled && styles.disabledSection]}>
             <View style={styles.announcementFormCol}>
               <Text style={styles.label}>Titre</Text>
               <TextInput
@@ -350,7 +373,7 @@ export default function AnnonceScreen() {
                 onChangeText={setNewTitle}
                 placeholder="Titre de votre annonce (min. 3 caractères)"
                 placeholderTextColor="#64748B"
-                editable={!pendingFull && !creatingAnnouncement}
+                editable={!inputsDisabled}
               />
 
               <Text style={styles.label}>Contenu</Text>
@@ -362,7 +385,7 @@ export default function AnnonceScreen() {
                 placeholderTextColor="#64748B"
                 multiline
                 numberOfLines={4}
-                editable={!pendingFull && !creatingAnnouncement}
+                editable={!inputsDisabled}
               />
 
               <Text style={styles.label}>Médias (images & vidéos)</Text>
@@ -370,10 +393,10 @@ export default function AnnonceScreen() {
                 <TouchableOpacity
                   style={[
                     styles.mediaBtn,
-                    (pendingFull || Boolean(uploadingMedia)) && styles.btnDisabled,
+                    (inputsDisabled || Boolean(uploadingMedia)) && styles.btnDisabled,
                   ]}
                   onPress={() => pickAndUploadAnnouncementMedia('image')}
-                  disabled={pendingFull || Boolean(uploadingMedia)}
+                  disabled={inputsDisabled || Boolean(uploadingMedia)}
                 >
                   {uploadingMedia === 'image' ? (
                     <ActivityIndicator size="small" color="#93C5FD" />
@@ -388,10 +411,10 @@ export default function AnnonceScreen() {
                 <TouchableOpacity
                   style={[
                     styles.mediaBtn,
-                    (pendingFull || Boolean(uploadingMedia)) && styles.btnDisabled,
+                    (inputsDisabled || Boolean(uploadingMedia)) && styles.btnDisabled,
                   ]}
                   onPress={() => pickAndUploadAnnouncementMedia('video')}
-                  disabled={pendingFull || Boolean(uploadingMedia)}
+                  disabled={inputsDisabled || Boolean(uploadingMedia)}
                 >
                   {uploadingMedia === 'video' ? (
                     <ActivityIndicator size="small" color="#93C5FD" />
@@ -411,6 +434,7 @@ export default function AnnonceScreen() {
                       <Image source={{ uri: url }} style={styles.mediaThumb} />
                       <TouchableOpacity
                         style={styles.mediaRemoveBtn}
+                        disabled={serviceDisabled}
                         onPress={() =>
                           setNewImageUrls((prev) => prev.filter((_, i) => i !== idx))
                         }
@@ -431,6 +455,7 @@ export default function AnnonceScreen() {
                         Vidéo {idx + 1} ajoutée
                       </Text>
                       <TouchableOpacity
+                        disabled={serviceDisabled}
                         onPress={() =>
                           setNewVideoUrls((prev) => prev.filter((_, i) => i !== idx))
                         }
@@ -450,7 +475,7 @@ export default function AnnonceScreen() {
                 placeholder="https://..."
                 placeholderTextColor="#64748B"
                 autoCapitalize="none"
-                editable={!pendingFull && !creatingAnnouncement}
+                editable={!inputsDisabled}
               />
 
               <Text style={styles.label}>Titre du lien (optionnel)</Text>
@@ -460,24 +485,25 @@ export default function AnnonceScreen() {
                 onChangeText={setNewLinkTitle}
                 placeholder="Ex : Voir mon site"
                 placeholderTextColor="#64748B"
-                editable={!pendingFull && !creatingAnnouncement}
+                editable={!inputsDisabled}
               />
 
               <TouchableOpacity
                 style={[
                   styles.saveBtn,
-                  (pendingFull || creatingAnnouncement || Boolean(uploadingMedia)) &&
-                    styles.btnDisabled,
+                  (inputsDisabled || Boolean(uploadingMedia)) && styles.btnDisabled,
                 ]}
                 onPress={handleCreatePendingAnnouncement}
-                disabled={pendingFull || creatingAnnouncement || Boolean(uploadingMedia)}
+                disabled={inputsDisabled || Boolean(uploadingMedia)}
                 activeOpacity={0.85}
               >
                 {creatingAnnouncement ? (
                   <ActivityIndicator color="#FFFFFF" />
                 ) : (
                   <Text style={styles.saveBtnText}>
-                    {pendingFull
+                    {serviceDisabled
+                      ? 'Service momentanément indisponible'
+                      : pendingFull
                       ? `Limite atteinte (${MAX_PENDING_ANNOUNCEMENTS}/${MAX_PENDING_ANNOUNCEMENTS})`
                       : 'Soumettre l’annonce'}
                   </Text>
@@ -493,7 +519,11 @@ export default function AnnonceScreen() {
               {loadingPending ? (
                 <ActivityIndicator color="#3B82F6" style={{ marginVertical: 14 }} />
               ) : pendingAnnouncements.length === 0 ? (
-                <Text style={styles.emptyText}>Aucune annonce en attente.</Text>
+                <Text style={styles.emptyText}>
+                  {serviceDisabled
+                    ? 'Service momentanément indisponible.'
+                    : 'Aucune annonce en attente.'}
+                </Text>
               ) : (
                 pendingAnnouncements.map((item) => (
                   <View key={item.id} style={styles.announcementCard}>
@@ -503,7 +533,7 @@ export default function AnnonceScreen() {
                       </Text>
                       <TouchableOpacity
                         onPress={() => handleDeletePendingAnnouncement(item.id)}
-                        disabled={deletingPendingId === item.id}
+                        disabled={serviceDisabled || deletingPendingId === item.id}
                         style={{ padding: 4 }}
                       >
                         {deletingPendingId === item.id ? (
@@ -588,6 +618,28 @@ const styles = StyleSheet.create({
     paddingHorizontal: 22,
     paddingTop: 22,
     paddingBottom: 40,
+  },
+  maintenanceBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    backgroundColor: 'rgba(245, 158, 11, 0.15)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.5)',
+    borderRadius: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    marginBottom: 18,
+  },
+  maintenanceBannerText: {
+    color: '#FCD34D',
+    fontSize: 15,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  disabledSection: {
+    opacity: 0.5,
   },
   announcementsHeaderRow: {
     flexDirection: 'row',
