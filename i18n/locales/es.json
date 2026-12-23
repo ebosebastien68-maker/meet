@@ -1,4 +1,3 @@
-
 {
   "install": {
     "title": "Instala MEET",
@@ -130,7 +129,6 @@
     },
     "language_modal_title": "Elegir idioma"
   },
-{
   "announcement": {
     "badge": "Anuncio",
     "watch_video": "Ver vídeo",
@@ -218,8 +216,8 @@
       "send_comment": "No se pudo enviar el comentario.",
       "publish_failed": "No se pudo publicar el mensaje.",
       "delete_failed": "No se pudo eliminar."
-    },
-{
+    }
+  },
   "profile": {
     "header_title": "Mi perfil",
     "back": "Volver",
@@ -314,5 +312,3 @@
     }
   }
 }
-
-
