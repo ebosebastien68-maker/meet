@@ -1,22 +1,14 @@
 // components/AuthModal.tsx — Inscription / Connexion / Mot de passe oublié
 import React, { useState, useEffect } from 'react';
 import {
-  StyleSheet,
-  Text,
-  View,
-  TouchableOpacity,
-  ActivityIndicator,
-  Modal,
-  TextInput,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  Alert,
+  StyleSheet, Text, View, TouchableOpacity, ActivityIndicator, Modal, TextInput,
+  KeyboardAvoidingView, Platform, ScrollView, Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { API_BASE_URL } from '../lib/api';
 import i18next from '../i18n';
 import { SUPPORTED_LANGUAGES, AppLanguage, saveStoredLanguage } from '../services/storage';
+import TermsScreen from '../app/terms';
 
 export type ObjectiveCategory = 'business' | 'love' | 'friendship';
 export type AccountType = 'public' | 'private';
@@ -25,10 +17,7 @@ export type AuthMode = 'login' | 'register' | 'confirm_sent' | 'forgot' | 'forgo
 export interface AuthSession {
   access_token: string;
   refresh_token: string;
-  user: {
-    id: string;
-    email: string;
-  };
+  user: { id: string; email: string };
   profile: {
     id: string;
     full_name: string;
@@ -45,24 +34,9 @@ export const CATEGORY_CONFIG: Record<
   ObjectiveCategory,
   { label: string; icon: keyof typeof Ionicons.glyphMap; color: string; bg: string }
 > = {
-  business: {
-    label: 'Affaires',
-    icon: 'briefcase-outline',
-    color: '#F59E0B',
-    bg: 'rgba(245, 158, 11, 0.15)',
-  },
-  love: {
-    label: 'Amour',
-    icon: 'heart-outline',
-    color: '#EC4899',
-    bg: 'rgba(236, 72, 153, 0.15)',
-  },
-  friendship: {
-    label: 'Amitié',
-    icon: 'people-outline',
-    color: '#3B82F6',
-    bg: 'rgba(59, 130, 246, 0.15)',
-  },
+  business: { label: 'Affaires', icon: 'briefcase-outline', color: '#F59E0B', bg: 'rgba(245, 158, 11, 0.15)' },
+  love: { label: 'Amour', icon: 'heart-outline', color: '#EC4899', bg: 'rgba(236, 72, 153, 0.15)' },
+  friendship: { label: 'Amitié', icon: 'people-outline', color: '#3B82F6', bg: 'rgba(59, 130, 246, 0.15)' },
 };
 
 interface AuthModalProps {
@@ -75,12 +49,7 @@ interface AuthModalProps {
 }
 
 export default function AuthModal({
-  visible,
-  initialMode,
-  initialAccountType,
-  pendingChatTarget,
-  onClose,
-  onLoginSuccess,
+  visible, initialMode, initialAccountType, pendingChatTarget, onClose, onLoginSuccess,
 }: AuthModalProps) {
   const [authMode, setAuthMode] = useState<AuthMode>(initialMode);
   const [authLoading, setAuthLoading] = useState<boolean>(false);
@@ -92,6 +61,8 @@ export default function AuthModal({
   const [accountType, setAccountType] = useState<AccountType>(initialAccountType);
   const [objectiveCategory, setObjectiveCategory] = useState<ObjectiveCategory>('business');
   const [objectiveDescription, setObjectiveDescription] = useState<string>('');
+  const [accepted, setAccepted] = useState<boolean>(false);
+  const [showTerms, setShowTerms] = useState<boolean>(false);
 
   // À chaque ouverture, on repart du mode et du type de compte demandés par l'écran
   useEffect(() => {
@@ -99,128 +70,139 @@ export default function AuthModal({
       setAuthError(null);
       setAuthMode(initialMode);
       setAccountType(initialAccountType);
+      setAccepted(false);
+      setShowTerms(false);
     }
   }, [visible, initialMode, initialAccountType]);
 
-  const handleRegister = async () => {
+  // Appel commun à l'API /auth
+  const callAuth = async (body: Record<string, unknown>, fallback: string) => {
+    const response = await fetch(`${API_BASE_URL}/auth`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const json = await response.json();
+    if (!response.ok) throw new Error(json.error || fallback);
+    return json;
+  };
+
+  const run = async (task: () => Promise<void>) => {
     setAuthError(null);
     setAuthLoading(true);
     try {
-      const response = await fetch(`${API_BASE_URL}/auth`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'register',
-          full_name: fullName.trim(),
-          email: email.trim().toLowerCase(),
-          password,
-          language: i18next.language,
-          account_type: accountType,
-          objective_category: accountType === 'public' ? objectiveCategory : undefined,
-          objective_description: accountType === 'public' ? objectiveDescription.trim() : undefined,
-        }),
-      });
+      await task();
+    } catch (err: any) {
+      setAuthError(err.message);
+    } finally {
+      setAuthLoading(false);
+    }
+  };
 
-      const json = await response.json();
-      if (!response.ok) throw new Error(json.error || 'Échec de l’inscription.');
-
+  const handleRegister = () => {
+    if (!accepted) {
+      setAuthError('Veuillez lire et accepter les conditions d’utilisation.');
+      return;
+    }
+    run(async () => {
+      await callAuth({
+        action: 'register',
+        full_name: fullName.trim(),
+        email: email.trim().toLowerCase(),
+        password,
+        language: i18next.language,
+        account_type: accountType,
+        objective_category: accountType === 'public' ? objectiveCategory : undefined,
+        objective_description: accountType === 'public' ? objectiveDescription.trim() : undefined,
+      }, 'Échec de l’inscription.');
       setAuthMode('confirm_sent');
-    } catch (err: any) {
-      setAuthError(err.message);
-    } finally {
-      setAuthLoading(false);
-    }
+    });
   };
 
-  const handleResendConfirmation = async () => {
+  const handleResendConfirmation = () => run(async () => {
+    await callAuth(
+      { action: 'resend_confirmation', email: email.trim().toLowerCase() },
+      'Impossible de renvoyer l’email.'
+    );
+    Alert.alert('Email envoyé', 'Un nouvel email de confirmation vient d’être envoyé.');
+  });
+
+  const handleLogin = () => run(async () => {
+    const json = await callAuth(
+      { action: 'login', email: email.trim().toLowerCase(), password },
+      'Identifiants incorrects.'
+    );
+    const newSession: AuthSession = {
+      access_token: json.access_token,
+      refresh_token: json.refresh_token,
+      user: json.user,
+      profile: json.profile,
+    };
+
+    // La langue enregistrée sur le compte s'applique à la connexion
+    const accountLanguage = json.profile?.language;
+    if (
+      typeof accountLanguage === 'string' &&
+      (SUPPORTED_LANGUAGES as readonly string[]).includes(accountLanguage)
+    ) {
+      i18next.changeLanguage(accountLanguage);
+      saveStoredLanguage(accountLanguage as AppLanguage);
+    }
+
+    setPassword('');
+    await onLoginSuccess(newSession);
+  });
+
+  const handleForgotPassword = () => run(async () => {
+    await callAuth(
+      { action: 'forgot_password', email: email.trim().toLowerCase() },
+      'Erreur lors de la demande.'
+    );
+    setAuthMode('forgot_sent');
+  });
+
+  const goTo = (mode: AuthMode) => {
     setAuthError(null);
-    setAuthLoading(true);
-    try {
-      const response = await fetch(`${API_BASE_URL}/auth`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'resend_confirmation',
-          email: email.trim().toLowerCase(),
-        }),
-      });
-
-      const json = await response.json();
-      if (!response.ok) throw new Error(json.error || 'Impossible de renvoyer l’email.');
-      Alert.alert('Email envoyé', 'Un nouvel email de confirmation vient d’être envoyé.');
-    } catch (err: any) {
-      setAuthError(err.message);
-    } finally {
-      setAuthLoading(false);
-    }
+    setAuthMode(mode);
   };
 
-  const handleLogin = async () => {
-    setAuthError(null);
-    setAuthLoading(true);
-    try {
-      const response = await fetch(`${API_BASE_URL}/auth`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'login',
-          email: email.trim().toLowerCase(),
-          password,
-        }),
-      });
+  const field = (
+    label: string,
+    value: string,
+    onChangeText: (v: string) => void,
+    props: React.ComponentProps<typeof TextInput>
+  ) => (
+    <>
+      <Text style={styles.inputLabel}>{label}</Text>
+      <TextInput
+        {...props}
+        style={[styles.input, props.multiline && styles.textArea]}
+        placeholderTextColor="#64748B"
+        value={value}
+        onChangeText={onChangeText}
+      />
+    </>
+  );
 
-      const json = await response.json();
-      if (!response.ok) throw new Error(json.error || 'Identifiants incorrects.');
+  const emailField = field('Adresse Email', email, setEmail, {
+    placeholder: 'exemple@email.com', keyboardType: 'email-address', autoCapitalize: 'none',
+  });
 
-      const newSession: AuthSession = {
-        access_token: json.access_token,
-        refresh_token: json.refresh_token,
-        user: json.user,
-        profile: json.profile,
-      };
+  const submit = (label: string, onPress: () => void, blocked = false) => (
+    <TouchableOpacity
+      style={[styles.submitBtn, blocked && styles.submitBtnBlocked]}
+      onPress={onPress}
+      disabled={authLoading || blocked}
+    >
+      {authLoading ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.submitBtnText}>{label}</Text>}
+    </TouchableOpacity>
+  );
 
-      // La langue enregistrée sur le compte s'applique à la connexion
-      const accountLanguage = json.profile?.language;
-      if (
-        typeof accountLanguage === 'string' &&
-        (SUPPORTED_LANGUAGES as readonly string[]).includes(accountLanguage)
-      ) {
-        i18next.changeLanguage(accountLanguage);
-        saveStoredLanguage(accountLanguage as AppLanguage);
-      }
-
-      setPassword('');
-      await onLoginSuccess(newSession);
-    } catch (err: any) {
-      setAuthError(err.message);
-    } finally {
-      setAuthLoading(false);
-    }
-  };
-
-  const handleForgotPassword = async () => {
-    setAuthError(null);
-    setAuthLoading(true);
-    try {
-      const response = await fetch(`${API_BASE_URL}/auth`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'forgot_password',
-          email: email.trim().toLowerCase(),
-        }),
-      });
-
-      const json = await response.json();
-      if (!response.ok) throw new Error(json.error || 'Erreur lors de la demande.');
-
-      setAuthMode('forgot_sent');
-    } catch (err: any) {
-      setAuthError(err.message);
-    } finally {
-      setAuthLoading(false);
-    }
-  };
+  const link = (label: string, onPress: () => void) => (
+    <TouchableOpacity style={styles.switchLink} onPress={onPress} disabled={authLoading}>
+      <Text style={styles.switchLinkText}>{label}</Text>
+    </TouchableOpacity>
+  );
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
@@ -232,9 +214,7 @@ export default function AuthModal({
           <View style={styles.modalHeader}>
             <Text style={styles.modalTitle}>
               {authMode === 'register' &&
-                (pendingChatTarget
-                  ? `Écrire à ${pendingChatTarget.full_name}`
-                  : 'Créer un compte')}
+                (pendingChatTarget ? `Écrire à ${pendingChatTarget.full_name}` : 'Créer un compte')}
               {authMode === 'confirm_sent' && 'Confirmez votre email'}
               {authMode === 'login' && 'Connexion'}
               {authMode === 'forgot' && 'Mot de passe oublié'}
@@ -255,131 +235,78 @@ export default function AuthModal({
             {authMode === 'register' && (
               <>
                 <Text style={styles.inputLabel}>Type de compte</Text>
-                <View style={styles.accountTypeSwitch}>
-                  <TouchableOpacity
-                    style={[styles.typeOption, accountType === 'public' && styles.typeOptionActive]}
-                    onPress={() => setAccountType('public')}
-                  >
-                    <Text
-                      style={[
-                        styles.typeOptionText,
-                        accountType === 'public' && styles.typeOptionTextActive,
-                      ]}
+                <View style={styles.row}>
+                  {(['public', 'private'] as AccountType[]).map((type) => (
+                    <TouchableOpacity
+                      key={type}
+                      style={[styles.typeOption, accountType === type && styles.typeOptionActive]}
+                      onPress={() => setAccountType(type)}
                     >
-                      Compte Public (Visible)
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[styles.typeOption, accountType === 'private' && styles.typeOptionActive]}
-                    onPress={() => setAccountType('private')}
-                  >
-                    <Text
-                      style={[
-                        styles.typeOptionText,
-                        accountType === 'private' && styles.typeOptionTextActive,
-                      ]}
-                    >
-                      Compte Privé
-                    </Text>
-                  </TouchableOpacity>
+                      <Text style={[styles.typeOptionText, accountType === type && styles.typeOptionTextActive]}>
+                        {type === 'public' ? 'Compte Public (Visible)' : 'Compte Privé'}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
                 </View>
 
-                <Text style={styles.inputLabel}>Nom complet</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="Ex: Sébastien Ebo"
-                  placeholderTextColor="#64748B"
-                  value={fullName}
-                  onChangeText={setFullName}
-                />
-
-                <Text style={styles.inputLabel}>Adresse Email</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="exemple@email.com"
-                  placeholderTextColor="#64748B"
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                  value={email}
-                  onChangeText={setEmail}
-                />
-
-                <Text style={styles.inputLabel}>Mot de passe</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="Minimum 6 caractères"
-                  placeholderTextColor="#64748B"
-                  secureTextEntry
-                  value={password}
-                  onChangeText={setPassword}
-                />
+                {field('Nom complet', fullName, setFullName, { placeholder: 'Ex: Sébastien Ebo' })}
+                {emailField}
+                {field('Mot de passe', password, setPassword, {
+                  placeholder: 'Minimum 6 caractères', secureTextEntry: true,
+                })}
 
                 {accountType === 'public' && (
                   <>
                     <Text style={styles.inputLabel}>Votre objectif</Text>
-                    <View style={styles.categoryPickerRow}>
+                    <View style={styles.row}>
                       {(Object.keys(CATEGORY_CONFIG) as ObjectiveCategory[]).map((key) => {
                         const cfg = CATEGORY_CONFIG[key];
                         const selected = objectiveCategory === key;
                         return (
                           <TouchableOpacity
                             key={key}
-                            style={[
-                              styles.categoryPickBtn,
-                              selected && { borderColor: cfg.color, backgroundColor: cfg.bg },
-                            ]}
+                            style={[styles.categoryPickBtn, selected && { borderColor: cfg.color, backgroundColor: cfg.bg }]}
                             onPress={() => setObjectiveCategory(key)}
                           >
-                            <Ionicons
-                              name={cfg.icon}
-                              size={16}
-                              color={selected ? cfg.color : '#94A3B8'}
-                            />
-                            <Text
-                              style={[styles.categoryPickText, selected && { color: cfg.color }]}
-                            >
+                            <Ionicons name={cfg.icon} size={16} color={selected ? cfg.color : '#94A3B8'} />
+                            <Text style={[styles.categoryPickText, selected && { color: cfg.color }]}>
                               {cfg.label}
                             </Text>
                           </TouchableOpacity>
                         );
                       })}
                     </View>
-
-                    <Text style={styles.inputLabel}>Description de votre objectif</Text>
-                    <TextInput
-                      style={[styles.input, styles.textArea]}
-                      placeholder="Décrivez clairement la relation recherchée..."
-                      placeholderTextColor="#64748B"
-                      multiline
-                      numberOfLines={3}
-                      value={objectiveDescription}
-                      onChangeText={setObjectiveDescription}
-                    />
+                    {field('Description de votre objectif', objectiveDescription, setObjectiveDescription, {
+                      placeholder: 'Décrivez clairement la relation recherchée...', multiline: true, numberOfLines: 3,
+                    })}
                   </>
                 )}
 
-                <TouchableOpacity
-                  style={styles.submitBtn}
-                  onPress={handleRegister}
-                  disabled={authLoading}
-                >
-                  {authLoading ? (
-                    <ActivityIndicator color="#FFFFFF" />
-                  ) : (
-                    <Text style={styles.submitBtnText}>S'inscrire</Text>
-                  )}
-                </TouchableOpacity>
+                {/* Acceptation obligatoire des conditions */}
+                <View style={styles.termsRow}>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setAuthError(null);
+                      setAccepted(!accepted);
+                    }}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: accepted }}
+                    accessibilityLabel="Accepter les conditions"
+                    hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                  >
+                    <Ionicons name={accepted ? 'checkbox' : 'square-outline'} size={26} color="#3B82F6" />
+                  </TouchableOpacity>
+                  <Text style={styles.termsText}>
+                    J’ai lu et j’accepte les{' '}
+                    <Text style={styles.termsLink} onPress={() => setShowTerms(true)}>
+                      conditions d’utilisation, les règles et la politique de confidentialité
+                    </Text>
+                    .
+                  </Text>
+                </View>
 
-                <TouchableOpacity
-                  style={styles.switchLink}
-                  onPress={() => {
-                    setAuthError(null);
-                    setAuthMode('login');
-                  }}
-                >
-                  <Text style={styles.switchLinkText}>Déjà inscrit ? Se connecter</Text>
-                </TouchableOpacity>
+                {submit("S'inscrire", handleRegister, !accepted)}
+                {link('Déjà inscrit ? Se connecter', () => goTo('login'))}
               </>
             )}
 
@@ -392,81 +319,22 @@ export default function AuthModal({
                   <Text style={styles.emailHighlight}>{email}</Text>. Ouvrez le lien dans
                   l’email pour activer votre compte, puis connectez-vous.
                 </Text>
-
-                <TouchableOpacity
-                  style={[styles.submitBtn, { width: '100%' }]}
-                  onPress={() => {
-                    setAuthError(null);
-                    setAuthMode('login');
-                  }}
-                >
-                  <Text style={styles.submitBtnText}>Aller à la connexion</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={styles.switchLink}
-                  onPress={handleResendConfirmation}
-                  disabled={authLoading}
-                >
-                  <Text style={styles.switchLinkText}>Renvoyer l’email de confirmation</Text>
-                </TouchableOpacity>
+                <View style={styles.full}>{submit('Aller à la connexion', () => goTo('login'))}</View>
+                {link('Renvoyer l’email de confirmation', handleResendConfirmation)}
               </View>
             )}
 
             {authMode === 'login' && (
               <>
-                <Text style={styles.inputLabel}>Adresse Email</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="exemple@email.com"
-                  placeholderTextColor="#64748B"
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                  value={email}
-                  onChangeText={setEmail}
-                />
-
-                <Text style={styles.inputLabel}>Mot de passe</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="Votre mot de passe"
-                  placeholderTextColor="#64748B"
-                  secureTextEntry
-                  value={password}
-                  onChangeText={setPassword}
-                />
-
-                <TouchableOpacity
-                  style={styles.forgotLink}
-                  onPress={() => {
-                    setAuthError(null);
-                    setAuthMode('forgot');
-                  }}
-                >
+                {emailField}
+                {field('Mot de passe', password, setPassword, {
+                  placeholder: 'Votre mot de passe', secureTextEntry: true,
+                })}
+                <TouchableOpacity style={styles.forgotLink} onPress={() => goTo('forgot')}>
                   <Text style={styles.forgotLinkText}>Mot de passe oublié ?</Text>
                 </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={styles.submitBtn}
-                  onPress={handleLogin}
-                  disabled={authLoading}
-                >
-                  {authLoading ? (
-                    <ActivityIndicator color="#FFFFFF" />
-                  ) : (
-                    <Text style={styles.submitBtnText}>Se connecter</Text>
-                  )}
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={styles.switchLink}
-                  onPress={() => {
-                    setAuthError(null);
-                    setAuthMode('register');
-                  }}
-                >
-                  <Text style={styles.switchLinkText}>Pas encore de compte ? S'inscrire</Text>
-                </TouchableOpacity>
+                {submit('Se connecter', handleLogin)}
+                {link("Pas encore de compte ? S'inscrire", () => goTo('register'))}
               </>
             )}
 
@@ -475,33 +343,9 @@ export default function AuthModal({
                 <Text style={styles.helperText}>
                   Entrez votre adresse email pour recevoir un lien de réinitialisation de mot de passe.
                 </Text>
-
-                <Text style={styles.inputLabel}>Adresse Email</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="exemple@email.com"
-                  placeholderTextColor="#64748B"
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                  value={email}
-                  onChangeText={setEmail}
-                />
-
-                <TouchableOpacity
-                  style={styles.submitBtn}
-                  onPress={handleForgotPassword}
-                  disabled={authLoading}
-                >
-                  {authLoading ? (
-                    <ActivityIndicator color="#FFFFFF" />
-                  ) : (
-                    <Text style={styles.submitBtnText}>Envoyer l'email</Text>
-                  )}
-                </TouchableOpacity>
-
-                <TouchableOpacity style={styles.switchLink} onPress={() => setAuthMode('login')}>
-                  <Text style={styles.switchLinkText}>Retour à la connexion</Text>
-                </TouchableOpacity>
+                {emailField}
+                {submit("Envoyer l'email", handleForgotPassword)}
+                {link('Retour à la connexion', () => goTo('login'))}
               </>
             )}
 
@@ -513,193 +357,51 @@ export default function AuthModal({
                   Consultez votre boîte mail (<Text style={styles.emailHighlight}>{email}</Text>)
                   et cliquez sur le lien reçu pour définir votre nouveau mot de passe.
                 </Text>
-
-                <TouchableOpacity
-                  style={[styles.submitBtn, { width: '100%' }]}
-                  onPress={() => {
-                    setAuthError(null);
-                    setAuthMode('login');
-                  }}
-                >
-                  <Text style={styles.submitBtnText}>Retour à la connexion</Text>
-                </TouchableOpacity>
+                <View style={styles.full}>{submit('Retour à la connexion', () => goTo('login'))}</View>
               </View>
             )}
           </ScrollView>
         </View>
       </KeyboardAvoidingView>
+
+      <Modal visible={showTerms} animationType="slide" onRequestClose={() => setShowTerms(false)}>
+        <TermsScreen onBack={() => setShowTerms(false)} />
+      </Modal>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(3, 7, 18, 0.82)',
-    justifyContent: 'center',
-    padding: 16,
-  },
-  modalCard: {
-    backgroundColor: '#0D1B4B',
-    borderRadius: 20,
-    padding: 20,
-    maxHeight: '90%',
-    maxWidth: 480,
-    width: '100%',
-    alignSelf: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(59, 130, 246, 0.35)',
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 14,
-  },
-  modalTitle: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: '#FFFFFF',
-    flex: 1,
-    paddingRight: 8,
-  },
-  modalErrorBox: {
-    backgroundColor: 'rgba(239, 68, 68, 0.15)',
-    borderWidth: 1,
-    borderColor: '#EF4444',
-    padding: 10,
-    borderRadius: 10,
-    marginBottom: 12,
-  },
-  modalErrorText: {
-    color: '#FCA5A5',
-    fontSize: 13,
-  },
-  infoPanel: {
-    alignItems: 'center',
-    paddingVertical: 10,
-  },
-  infoPanelTitle: {
-    color: '#FFFFFF',
-    fontSize: 17,
-    fontWeight: '800',
-    marginTop: 12,
-    marginBottom: 8,
-  },
-  helperText: {
-    color: '#CBD5E1',
-    fontSize: 13,
-    lineHeight: 19,
-    marginBottom: 14,
-  },
-  helperTextCenter: {
-    color: '#CBD5E1',
-    fontSize: 13,
-    lineHeight: 20,
-    textAlign: 'center',
-    marginBottom: 12,
-  },
-  emailHighlight: {
-    color: '#FFFFFF',
-    fontWeight: '700',
-  },
-  inputLabel: {
-    color: '#CBD5E1',
-    fontSize: 12,
-    fontWeight: '700',
-    marginBottom: 6,
-    marginTop: 10,
-  },
-  input: {
-    backgroundColor: '#070E26',
-    borderWidth: 1,
-    borderColor: 'rgba(148, 163, 184, 0.25)',
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    color: '#FFFFFF',
-    fontSize: 14,
-  },
-  textArea: {
-    minHeight: 84,
-    textAlignVertical: 'top',
-  },
-  accountTypeSwitch: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  typeOption: {
-    flex: 1,
-    paddingVertical: 10,
-    paddingHorizontal: 8,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: 'rgba(148, 163, 184, 0.25)',
-    alignItems: 'center',
-    backgroundColor: '#070E26',
-  },
-  typeOptionActive: {
-    borderColor: '#3B82F6',
-    backgroundColor: 'rgba(59, 130, 246, 0.2)',
-  },
-  typeOptionText: {
-    color: '#94A3B8',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  typeOptionTextActive: {
-    color: '#FFFFFF',
-  },
-  categoryPickerRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  categoryPickBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    paddingVertical: 10,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: 'rgba(148, 163, 184, 0.25)',
-    backgroundColor: '#070E26',
-  },
-  categoryPickText: {
-    color: '#94A3B8',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  forgotLink: {
-    alignSelf: 'flex-end',
-    marginTop: 8,
-  },
-  forgotLinkText: {
-    color: '#F59E0B',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  submitBtn: {
-    backgroundColor: '#3B82F6',
-    borderRadius: 12,
-    paddingVertical: 14,
-    alignItems: 'center',
-    marginTop: 18,
-  },
-  submitBtnText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '800',
-  },
-  switchLink: {
-    marginTop: 14,
-    alignItems: 'center',
-    paddingVertical: 6,
-  },
-  switchLinkText: {
-    color: '#93C5FD',
-    fontSize: 13,
-    fontWeight: '600',
-  },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(3, 7, 18, 0.82)', justifyContent: 'center', padding: 16 },
+  modalCard: { backgroundColor: '#0D1B4B', borderRadius: 20, padding: 20, maxHeight: '90%', maxWidth: 480, width: '100%', alignSelf: 'center', borderWidth: 1, borderColor: 'rgba(59, 130, 246, 0.35)' },
+  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 },
+  modalTitle: { fontSize: 18, fontWeight: '800', color: '#FFFFFF', flex: 1, paddingRight: 8 },
+  modalErrorBox: { backgroundColor: 'rgba(239, 68, 68, 0.15)', borderWidth: 1, borderColor: '#EF4444', padding: 10, borderRadius: 10, marginBottom: 12 },
+  modalErrorText: { color: '#FCA5A5', fontSize: 13 },
+  infoPanel: { alignItems: 'center', paddingVertical: 10 },
+  infoPanelTitle: { color: '#FFFFFF', fontSize: 17, fontWeight: '800', marginTop: 12, marginBottom: 8 },
+  helperText: { color: '#CBD5E1', fontSize: 13, lineHeight: 19, marginBottom: 14 },
+  helperTextCenter: { color: '#CBD5E1', fontSize: 13, lineHeight: 20, textAlign: 'center', marginBottom: 12 },
+  emailHighlight: { color: '#FFFFFF', fontWeight: '700' },
+  full: { width: '100%' },
+  inputLabel: { color: '#CBD5E1', fontSize: 12, fontWeight: '700', marginBottom: 6, marginTop: 10 },
+  input: { backgroundColor: '#070E26', borderWidth: 1, borderColor: 'rgba(148, 163, 184, 0.25)', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, color: '#FFFFFF', fontSize: 14 },
+  textArea: { minHeight: 84, textAlignVertical: 'top' },
+  row: { flexDirection: 'row', gap: 8 },
+  typeOption: { flex: 1, paddingVertical: 10, paddingHorizontal: 8, borderRadius: 10, borderWidth: 1, borderColor: 'rgba(148, 163, 184, 0.25)', alignItems: 'center', backgroundColor: '#070E26' },
+  typeOptionActive: { borderColor: '#3B82F6', backgroundColor: 'rgba(59, 130, 246, 0.2)' },
+  typeOptionText: { color: '#94A3B8', fontSize: 12, fontWeight: '700' },
+  typeOptionTextActive: { color: '#FFFFFF' },
+  categoryPickBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingVertical: 10, borderRadius: 10, borderWidth: 1, borderColor: 'rgba(148, 163, 184, 0.25)', backgroundColor: '#070E26' },
+  categoryPickText: { color: '#94A3B8', fontSize: 12, fontWeight: '700' },
+  termsRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, marginTop: 16 },
+  termsText: { flex: 1, color: '#CBD5E1', fontSize: 13, lineHeight: 20 },
+  termsLink: { color: '#93C5FD', textDecorationLine: 'underline', fontWeight: '700' },
+  forgotLink: { alignSelf: 'flex-end', marginTop: 8 },
+  forgotLinkText: { color: '#F59E0B', fontSize: 12, fontWeight: '600' },
+  submitBtn: { backgroundColor: '#3B82F6', borderRadius: 12, paddingVertical: 14, alignItems: 'center', marginTop: 18 },
+  submitBtnBlocked: { opacity: 0.45 },
+  submitBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
+  switchLink: { marginTop: 14, alignItems: 'center', paddingVertical: 6 },
+  switchLinkText: { color: '#93C5FD', fontSize: 13, fontWeight: '600' },
 });
