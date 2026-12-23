@@ -219,7 +219,102 @@
       "send_comment": "Impossible d’envoyer le commentaire.",
       "publish_failed": "Impossible de publier le message.",
       "delete_failed": "Suppression impossible."
+    },
+    // locales/fr.json (section à ajouter)
+{
+  "profile": {
+    "header_title": "Mon profil",
+    "back": "Retour",
+    "error_title": "Erreur",
+    "default_user": "Utilisateur",
+    "change_photo": "Changer la photo",
+    "uploading": "Envoi...",
+    "objective_label": "Objectif",
+    "no_description": "Aucune description renseignée.",
+    "stars_label": "étoiles ({{count}} avis)",
+    "comments_label": "commentaires",
+    "views_label": "vues",
+    "view_public_page": "Voir ma page publique",
+    "share_link": "Partager mon lien",
+    "share_intro": "Découvrez mon profil sur MEET pour répondre à mon objectif :",
+    "share_copied": "Message copié. Vous pouvez le coller pour le partager.",
+    "private_notice": "Votre compte est privé : il n’apparaît pas dans la liste des profils. Passez en public pour être découvert et recevoir des étoiles et des commentaires.",
+    "quick_nav": {
+      "boost": "Booster mon profil",
+      "verify": "Vérifier mon profil",
+      "info": "À Savoir"
+    },
+    "edit_title": "Modifier mon profil",
+    "language_label": "Langue",
+    "visibility_label": "Visibilité du compte",
+    "visibility_public": "Public (affiché)",
+    "visibility_private": "Privé (masqué)",
+    "full_name_label": "Nom complet",
+    "full_name_placeholder": "Votre nom complet",
+    "category_label": "Catégorie d’objectif",
+    "categories": {
+      "business": "Affaires",
+      "love": "Amour",
+      "friendship": "Amitié"
+    },
+    "your_objective_label": "Votre objectif",
+    "objective_placeholder": "Décrivez clairement la relation recherchée...",
+    "min_chars_hint": "{{count}}/10 caractères minimum",
+    "save_btn": "Enregistrer les modifications",
+    "my_announcements": "Mes annonces ({{count}})",
+    "create_announcement": "Créer une annonce",
+    "empty_announcements": "Aucune annonce publiée pour le moment.",
+    "videos_attached": "🎬 {{count}} vidéo(s) jointe(s)",
+    "likes": "Likes",
+    "like": "Liker",
+    "unlike": "Retirer mon like",
+    "announcement_default_title": "Annonce",
+    "comments_tab": "Commentaires ({{count}})",
+    "likes_tab": "Likes ({{count}})",
+    "empty_likes": "Aucun like pour le moment.",
+    "empty_announcement_comments": "Aucun commentaire sur cette annonce.",
+    "stars_received_title": "Étoiles reçues ({{sum}}) · {{count}} avis",
+    "empty_stars": "Aucune note reçue pour le moment.",
+    "comments_received_title": "Commentaires ({{count}})",
+    "empty_comments": "Aucun commentaire pour le moment.",
+    "you_badge": "Vous",
+    "reply": "Répondre",
+    "replying_to": "Réponse à {{name}}",
+    "placeholder_reply": "Écrire une réponse...",
+    "placeholder_comment": "Écrire un commentaire...",
+    "a11y": {
+      "like_announcement": "Liker l'annonce",
+      "view_likes": "Voir les likes",
+      "announcement_comments": "Commentaires de l'annonce"
+    },
+    "messages": {
+      "avatar_updated": "Photo de profil mise à jour.",
+      "profile_saved": "Profil enregistré avec succès.",
+      "language_saved": "Langue enregistrée."
+    },
+    "errors": {
+      "session_expired": "Session expirée.",
+      "upload_url_failed": "Impossible d’obtenir l’autorisation d’upload.",
+      "upload_storage_failed": "Échec de l’envoi du fichier vers le stockage.",
+      "permission_title": "Permission requise",
+      "permission_photos": "Autorisez l’accès à vos photos pour changer votre avatar.",
+      "avatar_confirm_failed": "Erreur lors de l’enregistrement de la photo.",
+      "upload_failed": "Erreur lors de l’upload.",
+      "update_profile_failed": "Impossible de mettre à jour le profil.",
+      "update_error": "Erreur de mise à jour.",
+      "save_language_failed": "Impossible d’enregistrer la langue.",
+      "load_stars_failed": "Impossible de charger les étoiles.",
+      "load_comments_failed": "Impossible de charger les commentaires.",
+      "load_activity_error": "Erreur lors du chargement de l’activité.",
+      "load_incomplete": "Chargement incomplet.",
+      "load_failed": "Chargement impossible.",
+      "like_failed": "Impossible de modifier le like.",
+      "send_failed": "Envoi impossible.",
+      "publish_failed": "Impossible de publier le message.",
+      "delete_failed": "Suppression impossible.",
+      "send_reply_failed": "Impossible d’envoyer la réponse."
     }
   }
 }
+
 
