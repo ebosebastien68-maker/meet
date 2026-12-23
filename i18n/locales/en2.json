@@ -28,12 +28,6 @@
     "serviceUnavailable": "Service temporarily unavailable.",
     "serviceUnavailableShort": "Service temporarily unavailable",
     "sessionExpired": "Session expired.",
-        "like_this": "Like",
-    "liked_this": "Liked",
-    "likes": "likes",
-    "comments_tab": "Comments",
-    "likes_tab": "Likes",
-    "login_to_interact": "Log in to interact"
     "uploadAuthError": "Unable to get upload authorization.",
     "uploadFailed": "Failed to upload file to storage.",
     "permissionRequired": "Permission required",
@@ -68,7 +62,37 @@
     "pendingListTitle": "Pending review ({{count}})",
     "noPending": "No pending announcements.",
     "videosAttached": "🎬 {{count}} video(s) attached",
-    "submittedOn": "Submitted on {{date}} • Pending"
+    "submittedOn": "Submitted on {{date}} • Pending",
+    "badge": "Announcement",
+    "watch_video": "Watch video",
+    "watch_video_n": "Watch video {{index}}",
+    "likes": "likes",
+    "like_this": "Like",
+    "unlike_this": "Liked",
+    "comments_tab": "Comments ({{count}})",
+    "likes_tab": "Likes ({{count}})",
+    "empty_likes": "No likes yet.",
+    "empty_comments": "No comments yet.",
+    "default_user": "User",
+    "reply": "Reply",
+    "replying_to": "Replying to {{name}}",
+    "placeholder_reply": "Write a reply...",
+    "placeholder_comment": "Write a comment...",
+    "login_to_interact": "Log in to interact",
+    "a11y": {
+      "like": "Like this announcement",
+      "view_likes": "View likes",
+      "comments": "View comments",
+      "close_image": "Close image"
+    },
+    "errors": {
+      "load_incomplete": "Unable to load all interactions.",
+      "load_failed": "Unable to load interactions.",
+      "like_failed": "Unable to update like.",
+      "send_failed": "Unable to send message.",
+      "publish_failed": "Unable to publish comment.",
+      "delete_failed": "Unable to delete."
+    }
   },
   "conversations": {
     "startChat": "Start conversation",
