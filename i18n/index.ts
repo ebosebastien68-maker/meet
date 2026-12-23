@@ -8,14 +8,30 @@ import fr from './locales/fr.json';
 import en from './locales/en.json';
 import es from './locales/es.json';
 import pt from './locales/pt.json';
+import slugfr from './locales/slugfr.json';
+import slugen from './locales/slugen.json';
+import sluges from './locales/sluges.json';
+import slugpt from './locales/slugpt.json';
 
 const FALLBACK_LANGUAGE = 'fr';
 
 const resources = {
-  fr: { translation: fr },
-  en: { translation: en },
-  es: { translation: es },
-  pt: { translation: pt },
+  fr: {
+    translation: fr,
+    slug: slugfr,
+  },
+  en: {
+    translation: en,
+    slug: slugen,
+  },
+  es: {
+    translation: es,
+    slug: sluges,
+  },
+  pt: {
+    translation: pt,
+    slug: slugpt,
+  },
 };
 
 const supportedLanguages = Object.keys(resources);
@@ -34,6 +50,8 @@ i18next
     resources,
     lng: getDeviceLanguage(),
     fallbackLng: FALLBACK_LANGUAGE,
+    ns: ['translation', 'slug'],
+    defaultNS: 'translation',
     compatibilityJSON: 'v4',
     interpolation: {
       escapeValue: false,
