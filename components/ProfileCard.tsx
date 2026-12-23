@@ -18,6 +18,8 @@ import {
   LayoutChangeEvent,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useTranslation } from 'react-i18next';
+import i18next from '../i18n';
 import { API_BASE_URL } from '../lib/api';
 import {
   CATEGORY_CONFIG,
@@ -112,7 +114,7 @@ export async function callProfilesApi(body: Record<string, any>, token?: string 
 
 export function notifyError(message: string) {
   if (Platform.OS === 'web') window.alert(message);
-  else Alert.alert('Erreur', message);
+  else Alert.alert(i18next.t('profile_card.error_title'), message);
 }
 
 export function notifyInfo(title: string, message: string) {
@@ -182,6 +184,7 @@ function StarRow({
   onSelect?: (n: number) => void;
   disabled?: boolean;
 }) {
+  const { t } = useTranslation();
   return (
     <View style={{ flexDirection: 'row', gap: 4 }}>
       {[1, 2, 3, 4, 5].map((n) => {
@@ -196,7 +199,7 @@ function StarRow({
           <TouchableOpacity
             key={n}
             disabled={disabled}
-            accessibilityLabel={`${n} étoile${n > 1 ? 's' : ''}`}
+            accessibilityLabel={t('profile_card.a11y.star', { count: n })}
             hitSlop={{ top: 6, bottom: 6, left: 3, right: 3 }}
             onPress={() => onSelect(n)}
           >
@@ -222,6 +225,7 @@ export default function ProfileCard({
   onUpdate,
   onHidden,
 }: ProfileCardProps) {
+  const { t } = useTranslation();
   const [isExpanded, setExpandedProfile] = useState<boolean>(false);
   const [isInteractionsOpen, setInteractionsTarget] = useState<boolean>(false);
   const [interactionsTab, setInteractionsTab] = useState<'stars' | 'comments'>('stars');
@@ -266,7 +270,7 @@ export default function ProfileCard({
         ? window.location.origin
         : API_BASE_URL;
     const shareUrl = `${baseUrl}/${slugCode}`;
-    const shareIntro = `Découvrez le profil de ${target.full_name} pour répondre à son objectif :`;
+    const shareIntro = t('profile_card.share_intro', { name: target.full_name });
     const shareMessage = `${shareIntro} ${shareUrl}`;
 
     if (Platform.OS === 'web') {
@@ -278,7 +282,7 @@ export default function ProfileCard({
         }
         if (nav.clipboard) {
           await nav.clipboard.writeText(shareMessage);
-          window.alert(`Message copié :\n${shareMessage}`);
+          window.alert(t('profile_card.share_copied', { message: shareMessage }));
           return;
         }
       } catch {
@@ -317,12 +321,12 @@ export default function ProfileCard({
         body: JSON.stringify({
           action: 'report',
           profile_id: reportTarget.id,
-          reason: 'Signalement utilisateur',
+          reason: t('profile_card.report.default_reason'),
         }),
       });
 
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Signalement impossible.');
+      if (!res.ok) throw new Error(json.error || t('profile_card.errors.report_failed'));
 
       if (json.hidden) {
         setExpandedProfile(false);
@@ -330,9 +334,12 @@ export default function ProfileCard({
       }
 
       setReportTarget(null);
-      notifyInfo('Signalement', json.message || 'Profil signalé.');
+      notifyInfo(
+        t('profile_card.report.title'),
+        json.message || t('profile_card.report.success_default')
+      );
     } catch (err: any) {
-      notifyError(err.message || 'Impossible de signaler ce profil.');
+      notifyError(err.message || t('profile_card.errors.report_error'));
     } finally {
       setReportLoading(false);
     }
@@ -348,7 +355,7 @@ export default function ProfileCard({
       if (starsRes.ok) setStarsList(starsRes.json.stars || []);
       if (commentsRes.ok) setCommentsList(commentsRes.json.comments || []);
     } catch {
-      notifyError('Impossible de charger les interactions.');
+      notifyError(t('profile_card.errors.load_interactions'));
     } finally {
       setLoadingInteractions(false);
     }
@@ -379,7 +386,7 @@ export default function ProfileCard({
         { action: 'set_star', profile_id: interactionsTarget.id, stars },
         session.access_token
       );
-      if (!ok) throw new Error(json.error || 'Impossible d’enregistrer la note.');
+      if (!ok) throw new Error(json.error || t('profile_card.errors.set_star'));
 
       patchProfile(interactionsTarget.id, {
         stars_avg: Number(json.summary?.stars_avg ?? 0),
@@ -390,7 +397,7 @@ export default function ProfileCard({
       markSeen(interactionsTarget.id);
       fetchInteractions(interactionsTarget.id);
     } catch (err: any) {
-      notifyError(err.message || 'Impossible d’enregistrer la note.');
+      notifyError(err.message || t('profile_card.errors.set_star'));
     } finally {
       setSubmittingStar(false);
     }
@@ -405,7 +412,7 @@ export default function ProfileCard({
         { action: 'delete_star', profile_id: interactionsTarget.id },
         session.access_token
       );
-      if (!ok) throw new Error(json.error || 'Impossible de retirer la note.');
+      if (!ok) throw new Error(json.error || t('profile_card.errors.delete_star'));
 
       patchProfile(interactionsTarget.id, {
         stars_avg: Number(json.summary?.stars_avg ?? 0),
@@ -415,7 +422,7 @@ export default function ProfileCard({
       });
       fetchInteractions(interactionsTarget.id);
     } catch (err: any) {
-      notifyError(err.message || 'Impossible de retirer la note.');
+      notifyError(err.message || t('profile_card.errors.delete_star'));
     } finally {
       setSubmittingStar(false);
     }
@@ -440,7 +447,7 @@ export default function ProfileCard({
           { action: 'add_reply', comment_id: targetCommentId, content: trimmed },
           session.access_token
         );
-        if (!ok) throw new Error(json.error || 'Impossible d’envoyer la réponse.');
+        if (!ok) throw new Error(json.error || t('profile_card.errors.send_reply'));
 
         if (json.reply) {
           setCommentsList((prev) =>
@@ -457,14 +464,14 @@ export default function ProfileCard({
           { action: 'add_comment', profile_id: interactionsTarget.id, content: trimmed },
           session.access_token
         );
-        if (!ok) throw new Error(json.error || 'Impossible d’envoyer le commentaire.');
+        if (!ok) throw new Error(json.error || t('profile_card.errors.send_comment'));
 
         if (json.comment) setCommentsList((prev) => [...prev, json.comment]);
         bumpCommentsCount(interactionsTarget.id, 1);
       }
       setCommentInput('');
     } catch (err: any) {
-      notifyError(err.message || 'Impossible de publier le message.');
+      notifyError(err.message || t('profile_card.errors.publish_failed'));
     } finally {
       setSubmittingComment(false);
     }
@@ -478,12 +485,12 @@ export default function ProfileCard({
         { action: 'delete_comment', comment_id: commentId },
         session.access_token
       );
-      if (!ok) throw new Error(json.error || 'Suppression impossible.');
+      if (!ok) throw new Error(json.error || t('profile_card.errors.delete_failed'));
       setCommentsList((prev) => prev.filter((c) => c.id !== commentId));
       bumpCommentsCount(interactionsTarget.id, -1);
       if (replyTarget?.id === commentId) setReplyTarget(null);
     } catch (err: any) {
-      notifyError(err.message || 'Suppression impossible.');
+      notifyError(err.message || t('profile_card.errors.delete_failed'));
     }
   };
 
@@ -495,7 +502,7 @@ export default function ProfileCard({
         { action: 'delete_reply', reply_id: replyId },
         session.access_token
       );
-      if (!ok) throw new Error(json.error || 'Suppression impossible.');
+      if (!ok) throw new Error(json.error || t('profile_card.errors.delete_failed'));
       setCommentsList((prev) =>
         prev.map((c) =>
           c.id === commentId
@@ -504,7 +511,7 @@ export default function ProfileCard({
         )
       );
     } catch (err: any) {
-      notifyError(err.message || 'Suppression impossible.');
+      notifyError(err.message || t('profile_card.errors.delete_failed'));
     }
   };
 
@@ -572,7 +579,7 @@ export default function ProfileCard({
               )}
               {isNew && (
                 <View style={styles.newBadge}>
-                  <Text style={styles.newBadgeText}>Nouveau</Text>
+                  <Text style={styles.newBadgeText}>{t('profile_card.new_badge')}</Text>
                 </View>
               )}
             </View>
@@ -581,24 +588,24 @@ export default function ProfileCard({
               {cat && (
                 <View style={[styles.inlineCategoryPill, { backgroundColor: cat.bg }]}>
                   <Ionicons name={cat.icon} size={12} color={cat.color} />
-                  <Text style={[styles.inlineCategoryText, { color: cat.color }]}>{cat.label}</Text>
+                  <Text style={[styles.inlineCategoryText, { color: cat.color }]}>{t(cat.label)}</Text>
                 </View>
               )}
-              {item.is_online && <Text style={styles.onlineLabelText}>• En ligne</Text>}
+              {item.is_online && <Text style={styles.onlineLabelText}>{t('profile_card.online')}</Text>}
             </View>
           </View>
 
           <View style={styles.topRightIcons}>
             <TouchableOpacity
               style={styles.ghostBtn}
-              accessibilityLabel="Partager le profil"
+              accessibilityLabel={t('profile_card.a11y.share')}
               onPress={() => handleShareProfile(item)}
             >
               <Ionicons name="share-social-outline" size={18} color="#93C5FD" />
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.ghostBtn}
-              accessibilityLabel="Signaler"
+              accessibilityLabel={t('profile_card.a11y.report')}
               onPress={() => handleReportProfile(item)}
             >
               <Ionicons name="flag-outline" size={17} color="#64748B" />
@@ -607,9 +614,11 @@ export default function ProfileCard({
         </View>
 
         <View style={[styles.itemObjectiveBox, { borderLeftColor: accent }]}>
-          <Text style={[styles.itemObjectiveLabel, { color: accent }]}>OBJECTIF</Text>
+          <Text style={[styles.itemObjectiveLabel, { color: accent }]}>
+            {t('profile_card.objective_label')}
+          </Text>
           <RenderVerifiedLinksText
-            text={item.objective_description || 'Aucune description renseignée.'}
+            text={item.objective_description || t('profile_card.no_description')}
             isAuthorVerified={item.is_verified}
             textStyle={styles.itemObjectiveText}
           />
@@ -619,7 +628,7 @@ export default function ProfileCard({
           <View style={styles.itemStats}>
             <TouchableOpacity
               style={styles.statPill}
-              accessibilityLabel="Voir les étoiles"
+              accessibilityLabel={t('profile_card.a11y.view_stars')}
               onPress={() => openInteractionsModal(item, 'stars')}
             >
               <Ionicons name="star" size={16} color="#FBBF24" />
@@ -629,7 +638,7 @@ export default function ProfileCard({
 
             <TouchableOpacity
               style={styles.statPill}
-              accessibilityLabel="Commentaires"
+              accessibilityLabel={t('profile_card.a11y.comments')}
               onPress={() => openInteractionsModal(item, 'comments')}
             >
               <Ionicons name="chatbubble-outline" size={16} color="#94A3B8" />
@@ -640,7 +649,7 @@ export default function ProfileCard({
           <View style={styles.itemActions}>
             <TouchableOpacity
               style={styles.ghostBtn}
-              accessibilityLabel="Agrandir le profil"
+              accessibilityLabel={t('profile_card.a11y.expand')}
               onPress={() => openExpandedProfile(item)}
             >
               <Ionicons name="expand-outline" size={18} color="#CBD5E1" />
@@ -652,7 +661,7 @@ export default function ProfileCard({
               onPress={() => handleOpenChat(item)}
             >
               <Ionicons name="chatbubble-ellipses" size={16} color="#FFFFFF" />
-              <Text style={styles.itemMessageText}>Message</Text>
+              <Text style={styles.itemMessageText}>{t('profile_card.message_btn')}</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -668,7 +677,7 @@ export default function ProfileCard({
         <View style={styles.expandedOverlay}>
           <View style={styles.expandedCard}>
             <View style={styles.expandedTopBar}>
-              <Text style={styles.expandedHeaderTitle}>Profil complet</Text>
+              <Text style={styles.expandedHeaderTitle}>{t('profile_card.full_profile')}</Text>
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 {expandedProfile && (
                   <TouchableOpacity
@@ -691,7 +700,7 @@ export default function ProfileCard({
                   onPress={() => setExpandedProfile(false)}
                 >
                   <Ionicons name="contract-outline" size={18} color="#FFFFFF" />
-                  <Text style={styles.shrinkBtnText}>Rétrécir</Text>
+                  <Text style={styles.shrinkBtnText}>{t('profile_card.shrink')}</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -731,12 +740,12 @@ export default function ProfileCard({
                     >
                       <Ionicons name={expandedCat.icon} size={14} color={expandedCat.color} />
                       <Text style={[styles.categoryText, { color: expandedCat.color, fontSize: 13 }]}>
-                        {expandedCat.label}
+                        {t(expandedCat.label)}
                       </Text>
                     </View>
                   )}
                   {expandedProfile?.is_online && (
-                    <Text style={styles.onlineLabelText}>• En ligne</Text>
+                    <Text style={styles.onlineLabelText}>{t('profile_card.online')}</Text>
                   )}
                 </View>
 
@@ -764,10 +773,10 @@ export default function ProfileCard({
                 )}
 
                 <View style={styles.expandedObjectiveBox}>
-                  <Text style={styles.objectiveLabel}>OBJECTIF</Text>
+                  <Text style={styles.objectiveLabel}>{t('profile_card.objective_label')}</Text>
                   <RenderVerifiedLinksText
                     text={
-                      expandedProfile?.objective_description || 'Aucune description renseignée.'
+                      expandedProfile?.objective_description || t('profile_card.no_description')
                     }
                     isAuthorVerified={Boolean(expandedProfile?.is_verified)}
                     textStyle={styles.expandedObjectiveText}
@@ -781,7 +790,9 @@ export default function ProfileCard({
                     onPress={() => handleOpenChat(expandedProfile)}
                   >
                     <Ionicons name="chatbubble-ellipses" size={18} color="#FFFFFF" />
-                    <Text style={styles.messageButtonText}>Envoyer un message</Text>
+                    <Text style={styles.messageButtonText}>
+                      {t('profile_card.send_message_btn')}
+                    </Text>
                   </TouchableOpacity>
                 )}
               </View>
@@ -822,7 +833,7 @@ export default function ProfileCard({
                     interactionsTab === 'stars' && styles.tabBtnTextActive,
                   ]}
                 >
-                  Étoiles ({Number(interactionsTarget?.stars_sum ?? 0)})
+                  {t('profile_card.stars_tab', { count: Number(interactionsTarget?.stars_sum ?? 0) })}
                 </Text>
               </TouchableOpacity>
 
@@ -836,7 +847,7 @@ export default function ProfileCard({
                     interactionsTab === 'comments' && styles.tabBtnTextActive,
                   ]}
                 >
-                  Commentaires ({interactionsTarget?.comments_count || 0})
+                  {t('profile_card.comments_tab', { count: interactionsTarget?.comments_count || 0 })}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -854,19 +865,21 @@ export default function ProfileCard({
                   <View style={{ marginLeft: 14, flex: 1 }}>
                     <StarRow value={Math.round(Number(interactionsTarget?.stars_avg || 0))} size={20} />
                     <Text style={styles.ratingMetaText}>
-                      {Number(interactionsTarget?.stars_sum ?? 0)} étoiles reçues ·{' '}
-                      {interactionsTarget?.stars_count || 0} avis (moy.{' '}
-                      {(interactionsTarget?.stars_count || 0) > 0
-                        ? Number(interactionsTarget?.stars_avg).toFixed(1)
-                        : '–'}
-                      )
+                      {t('profile_card.stars_summary', {
+                        sum: Number(interactionsTarget?.stars_sum ?? 0),
+                        count: interactionsTarget?.stars_count || 0,
+                        avg:
+                          (interactionsTarget?.stars_count || 0) > 0
+                            ? Number(interactionsTarget?.stars_avg).toFixed(1)
+                            : '–',
+                      })}
                     </Text>
                   </View>
                 </View>
 
                 <View style={styles.myRatingBox}>
                   <Text style={styles.myRatingLabel}>
-                    {session ? 'Votre note' : 'Connectez-vous pour noter ce profil'}
+                    {session ? t('profile_card.your_rating') : t('profile_card.login_to_rate')}
                   </Text>
                   <StarRow
                     value={interactionsTarget?.my_star || 0}
@@ -876,16 +889,17 @@ export default function ProfileCard({
                   />
                   {session && interactionsTarget?.my_star ? (
                     <TouchableOpacity onPress={handleDeleteStar} disabled={submittingStar}>
-                      <Text style={styles.removeRatingText}>Retirer ma note</Text>
+                      <Text style={styles.removeRatingText}>{t('profile_card.remove_rating')}</Text>
                     </TouchableOpacity>
                   ) : null}
                 </View>
 
                 {starsList.length === 0 ? (
-                  <Text style={styles.emptyInteractionText}>Aucune note pour le moment.</Text>
+                  <Text style={styles.emptyInteractionText}>{t('profile_card.empty_stars')}</Text>
                 ) : (
                   starsList.map((row) => {
-                    const displayName = row.user?.full_name || row.full_name || 'Utilisateur';
+                    const displayName =
+                      row.user?.full_name || row.full_name || t('profile_card.default_user');
                     return (
                       <View key={row.id} style={styles.interactionRow}>
                         <View style={styles.smallAvatar}>
@@ -915,13 +929,14 @@ export default function ProfileCard({
                 <ScrollView style={{ maxHeight: 320 }}>
                   {commentsList.length === 0 ? (
                     <Text style={styles.emptyInteractionText}>
-                      Aucun commentaire. Soyez le premier à commenter.
+                      {t('profile_card.empty_comments')}
                     </Text>
                   ) : (
                     commentsList.map((c) => {
                       const isVerifiedAuthor = Boolean(c.user?.is_verified);
                       const authorId = c.user?.id || c.author_id;
-                      const displayName = c.user?.full_name || c.full_name || 'Utilisateur';
+                      const displayName =
+                        c.user?.full_name || c.full_name || t('profile_card.default_user');
                       const isOwnComment = Boolean(session?.user?.id && session.user.id === authorId);
                       return (
                         <View key={c.id} style={styles.commentItem}>
@@ -962,14 +977,15 @@ export default function ProfileCard({
                               style={styles.replyBtn}
                               onPress={() => setReplyTarget(c)}
                             >
-                              <Text style={styles.replyBtnText}>Répondre</Text>
+                              <Text style={styles.replyBtnText}>{t('profile_card.reply')}</Text>
                             </TouchableOpacity>
                           )}
 
                           {(c.replies || []).map((r) => {
                             const replyVerified = Boolean(r.user?.is_verified);
                             const replyAuthorId = r.user?.id || r.author_id;
-                            const replyName = r.user?.full_name || r.full_name || 'Utilisateur';
+                            const replyName =
+                              r.user?.full_name || r.full_name || t('profile_card.default_user');
                             const isOwnReply = Boolean(
                               session?.user?.id && session.user.id === replyAuthorId
                             );
@@ -1019,7 +1035,12 @@ export default function ProfileCard({
                     {replyTarget && (
                       <View style={styles.replyChip}>
                         <Text style={styles.replyChipText} numberOfLines={1}>
-                          Réponse à {replyTarget.user?.full_name || replyTarget.full_name || 'Utilisateur'}
+                          {t('profile_card.replying_to', {
+                            name:
+                              replyTarget.user?.full_name ||
+                              replyTarget.full_name ||
+                              t('profile_card.default_user'),
+                          })}
                         </Text>
                         <TouchableOpacity onPress={() => setReplyTarget(null)}>
                           <Ionicons name="close-circle" size={18} color="#94A3B8" />
@@ -1030,7 +1051,9 @@ export default function ProfileCard({
                       <TextInput
                         style={styles.commentInput}
                         placeholder={
-                          replyTarget ? 'Écrire une réponse...' : 'Écrire un commentaire...'
+                          replyTarget
+                            ? t('profile_card.placeholder_reply')
+                            : t('profile_card.placeholder_comment')
                         }
                         placeholderTextColor="#64748B"
                         value={commentInput}
@@ -1059,7 +1082,7 @@ export default function ProfileCard({
                     }}
                   >
                     <Text style={styles.loginToCommentText}>
-                      Connectez-vous pour noter ou commenter
+                      {t('profile_card.login_to_interact')}
                     </Text>
                   </TouchableOpacity>
                 )}
@@ -1079,16 +1102,16 @@ export default function ProfileCard({
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Confirmer le signalement</Text>
+              <Text style={styles.modalTitle}>{t('profile_card.report.confirm_title')}</Text>
               <TouchableOpacity onPress={() => setReportTarget(null)}>
                 <Ionicons name="close" size={24} color="#94A3B8" />
               </TouchableOpacity>
             </View>
 
             <Text style={styles.helperText}>
-              Êtes-vous sûr de vouloir signaler le profil de{' '}
-              <Text style={styles.emailHighlight}>{reportTarget?.full_name}</Text> ?
-              À partir de 3 signalements, ce profil sera automatiquement masqué.
+              {t('profile_card.report.confirm_prefix')}
+              <Text style={styles.emailHighlight}>{reportTarget?.full_name}</Text>
+              {t('profile_card.report.confirm_suffix')}
             </Text>
 
             <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
@@ -1097,7 +1120,7 @@ export default function ProfileCard({
                 onPress={() => setReportTarget(null)}
                 disabled={reportLoading}
               >
-                <Text style={styles.detailsButtonText}>Annuler</Text>
+                <Text style={styles.detailsButtonText}>{t('profile_card.report.cancel')}</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -1108,7 +1131,9 @@ export default function ProfileCard({
                 {reportLoading ? (
                   <ActivityIndicator color="#FFFFFF" size="small" />
                 ) : (
-                  <Text style={styles.messageButtonText}>Oui, signaler</Text>
+                  <Text style={styles.messageButtonText}>
+                    {t('profile_card.report.confirm_btn')}
+                  </Text>
                 )}
               </TouchableOpacity>
             </View>
