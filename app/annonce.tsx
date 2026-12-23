@@ -19,6 +19,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+import { useTranslation } from 'react-i18next';
 import { API_BASE_URL } from '../lib/api';
 
 const SESSION_STORAGE_KEY = '@new_relation_user_session';
@@ -49,10 +50,11 @@ interface AuthSession {
   profile: any | null;
 }
 
-function formatDate(iso?: string | null): string {
+function formatDate(iso?: string | null, lang = 'fr'): string {
   if (!iso) return '';
   try {
-    return new Date(iso).toLocaleDateString('fr-FR', {
+    const locale = lang.startsWith('en') ? 'en-US' : lang.startsWith('es') ? 'es-ES' : lang.startsWith('pt') ? 'pt-BR' : 'fr-FR';
+    return new Date(iso).toLocaleDateString(locale, {
       day: 'numeric',
       month: 'short',
       year: 'numeric',
@@ -63,6 +65,7 @@ function formatDate(iso?: string | null): string {
 }
 
 export default function AnnonceScreen() {
+  const { t, i18n } = useTranslation();
   const router = useRouter();
 
   const [session, setSession] = useState<AuthSession | null>(null);
@@ -85,7 +88,7 @@ export default function AnnonceScreen() {
 
   const callProfileBackend = async (body: Record<string, any>, token?: string | null) => {
     if (!ANNOUNCEMENT_SERVICE_ENABLED) {
-      return { ok: false, json: { error: 'Service momentanément indisponible.' } };
+      return { ok: false, json: { error: t('announcement.serviceUnavailable', 'Service momentanément indisponible.') } };
     }
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (token) headers.Authorization = `Bearer ${token}`;
@@ -147,10 +150,10 @@ export default function AnnonceScreen() {
     context: 'announcement_image' | 'announcement_video'
   ): Promise<{ signed_url: string; path: string; public_url: string }> => {
     if (!ANNOUNCEMENT_SERVICE_ENABLED) {
-      throw new Error('Service momentanément indisponible.');
+      throw new Error(t('announcement.serviceUnavailable', 'Service momentanément indisponible.'));
     }
     if (!session?.access_token) {
-      throw new Error('Session expirée.');
+      throw new Error(t('announcement.sessionExpired', 'Session expirée.'));
     }
 
     const { ok: signOk, json: signJson } = await callProfileBackend(
@@ -158,7 +161,7 @@ export default function AnnonceScreen() {
       session.access_token
     );
     if (!signOk || !signJson.signed_url || !signJson.path || !signJson.public_url) {
-      throw new Error(signJson.error || 'Impossible d’obtenir l’autorisation d’upload.');
+      throw new Error(signJson.error || t('announcement.uploadAuthError', 'Impossible d’obtenir l’autorisation d’upload.'));
     }
 
     const localFileResponse = await fetch(asset.uri);
@@ -175,7 +178,7 @@ export default function AnnonceScreen() {
     });
 
     if (!uploadRes.ok) {
-      throw new Error('Échec de l’envoi du fichier vers le stockage.');
+      throw new Error(t('announcement.uploadFailed', 'Échec de l’envoi du fichier vers le stockage.'));
     }
 
     return {
@@ -194,8 +197,8 @@ export default function AnnonceScreen() {
       const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!perm.granted) {
         Alert.alert(
-          'Permission requise',
-          'Autorisez l’accès à votre galerie pour ajouter des médias à votre annonce.'
+          t('announcement.permissionRequired', 'Permission requise'),
+          t('announcement.galleryPermissionMsg', 'Autorisez l’accès à votre galerie pour ajouter des médias à votre annonce.')
         );
         return;
       }
@@ -221,7 +224,7 @@ export default function AnnonceScreen() {
         setNewVideoUrls((prev) => [...prev, uploaded.public_url]);
       }
     } catch (err: any) {
-      setAnnouncementError(err.message || 'Erreur lors de l’envoi du média.');
+      setAnnouncementError(err.message || t('announcement.mediaUploadError', 'Erreur lors de l’envoi du média.'));
     } finally {
       setUploadingMedia(null);
     }
@@ -234,7 +237,10 @@ export default function AnnonceScreen() {
 
     if (pendingAnnouncements.length >= MAX_PENDING_ANNOUNCEMENTS) {
       setAnnouncementError(
-        `Limite atteinte (${MAX_PENDING_ANNOUNCEMENTS} annonces en attente maximum).`
+        t('announcement.limitReachedError', {
+          max: MAX_PENDING_ANNOUNCEMENTS,
+          defaultValue: `Limite atteinte (${MAX_PENDING_ANNOUNCEMENTS} annonces en attente maximum).`,
+        })
       );
       return;
     }
@@ -242,11 +248,11 @@ export default function AnnonceScreen() {
     const title = newTitle.trim();
     const content = newContent.trim();
     if (title.length < 3) {
-      setAnnouncementError('Le titre doit contenir au moins 3 caractères.');
+      setAnnouncementError(t('announcement.titleTooShort', 'Le titre doit contenir au moins 3 caractères.'));
       return;
     }
     if (content.length < 5) {
-      setAnnouncementError('Le contenu doit contenir au moins 5 caractères.');
+      setAnnouncementError(t('announcement.contentTooShort', 'Le contenu doit contenir au moins 5 caractères.'));
       return;
     }
 
@@ -265,7 +271,7 @@ export default function AnnonceScreen() {
         session.access_token
       );
       if (!ok || !json.pending_announcement) {
-        throw new Error(json.error || 'Impossible de créer l’annonce provisoire.');
+        throw new Error(json.error || t('announcement.createError', 'Impossible de créer l’annonce provisoire.'));
       }
 
       setPendingAnnouncements((prev) => [json.pending_announcement, ...prev]);
@@ -275,9 +281,9 @@ export default function AnnonceScreen() {
       setNewVideoUrls([]);
       setNewLinkUrl('');
       setNewLinkTitle('');
-      setAnnouncementSuccess('Annonce envoyée pour validation.');
+      setAnnouncementSuccess(t('announcement.submittedSuccess', 'Annonce envoyée pour validation.'));
     } catch (err: any) {
-      setAnnouncementError(err.message || 'Erreur lors de la création de l’annonce.');
+      setAnnouncementError(err.message || t('announcement.createGenericError', 'Erreur lors de la création de l’annonce.'));
     } finally {
       setCreatingAnnouncement(false);
     }
@@ -293,11 +299,11 @@ export default function AnnonceScreen() {
         session.access_token
       );
       if (!ok) {
-        throw new Error(json.error || 'Impossible de supprimer cette annonce.');
+        throw new Error(json.error || t('announcement.deleteError', 'Impossible de supprimer cette annonce.'));
       }
       setPendingAnnouncements((prev) => prev.filter((item) => item.id !== pendingId));
     } catch (err: any) {
-      setAnnouncementError(err.message || 'Erreur lors de la suppression.');
+      setAnnouncementError(err.message || t('announcement.deleteGenericError', 'Erreur lors de la suppression.'));
     } finally {
       setDeletingPendingId(null);
     }
@@ -314,12 +320,12 @@ export default function AnnonceScreen() {
       <View style={styles.header}>
         <TouchableOpacity
           style={styles.backBtn}
-          accessibilityLabel="Retour"
+          accessibilityLabel={t('announcement.back', 'Retour')}
           onPress={() => router.replace('/profile' as any)}
         >
           <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Créer une annonce</Text>
+        <Text style={styles.headerTitle}>{t('announcement.headerTitle', 'Créer une annonce')}</Text>
         <View style={{ width: 38 }} />
       </View>
 
@@ -338,16 +344,22 @@ export default function AnnonceScreen() {
             <View style={styles.maintenanceBanner}>
               <Ionicons name="construct-outline" size={22} color="#FCD34D" />
               <Text style={styles.maintenanceBannerText}>
-                Service momentanément indisponible
+                {t('announcement.serviceUnavailableShort', 'Service momentanément indisponible')}
               </Text>
             </View>
           )}
 
           <View style={styles.announcementsHeaderRow}>
-            <Text style={styles.colTitle}>Nouvelle annonce (validation requise)</Text>
+            <Text style={styles.colTitle}>
+              {t('announcement.newAnnouncementTitle', 'Nouvelle annonce (validation requise)')}
+            </Text>
             <View style={[styles.pendingBadge, pendingFull && styles.pendingBadgeFull]}>
               <Text style={[styles.pendingBadgeText, pendingFull && styles.pendingBadgeTextFull]}>
-                En attente : {pendingAnnouncements.length}/{MAX_PENDING_ANNOUNCEMENTS}
+                {t('announcement.pendingBadge', {
+                  count: pendingAnnouncements.length,
+                  max: MAX_PENDING_ANNOUNCEMENTS,
+                  defaultValue: `En attente : ${pendingAnnouncements.length}/${MAX_PENDING_ANNOUNCEMENTS}`,
+                })}
               </Text>
             </View>
           </View>
@@ -366,29 +378,29 @@ export default function AnnonceScreen() {
 
           <View style={[styles.announcementsRow, serviceDisabled && styles.disabledSection]}>
             <View style={styles.announcementFormCol}>
-              <Text style={styles.label}>Titre</Text>
+              <Text style={styles.label}>{t('announcement.titleLabel', 'Titre')}</Text>
               <TextInput
                 style={styles.input}
                 value={newTitle}
                 onChangeText={setNewTitle}
-                placeholder="Titre de votre annonce (min. 3 caractères)"
+                placeholder={t('announcement.titlePlaceholder', 'Titre de votre annonce (min. 3 caractères)')}
                 placeholderTextColor="#64748B"
                 editable={!inputsDisabled}
               />
 
-              <Text style={styles.label}>Contenu</Text>
+              <Text style={styles.label}>{t('announcement.contentLabel', 'Contenu')}</Text>
               <TextInput
                 style={[styles.input, styles.announcementTextArea]}
                 value={newContent}
                 onChangeText={setNewContent}
-                placeholder="Décrivez votre annonce en détail..."
+                placeholder={t('announcement.contentPlaceholder', 'Décrivez votre annonce en détail...')}
                 placeholderTextColor="#64748B"
                 multiline
                 numberOfLines={4}
                 editable={!inputsDisabled}
               />
 
-              <Text style={styles.label}>Médias (images & vidéos)</Text>
+              <Text style={styles.label}>{t('announcement.mediaLabel', 'Médias (images & vidéos)')}</Text>
               <View style={styles.mediaActionsRow}>
                 <TouchableOpacity
                   style={[
@@ -404,7 +416,9 @@ export default function AnnonceScreen() {
                     <Ionicons name="image-outline" size={18} color="#93C5FD" />
                   )}
                   <Text style={styles.mediaBtnText}>
-                    {uploadingMedia === 'image' ? 'Envoi...' : 'Ajouter une image'}
+                    {uploadingMedia === 'image'
+                      ? t('announcement.uploading', 'Envoi...')
+                      : t('announcement.addImage', 'Ajouter une image')}
                   </Text>
                 </TouchableOpacity>
 
@@ -422,7 +436,9 @@ export default function AnnonceScreen() {
                     <Ionicons name="videocam-outline" size={18} color="#93C5FD" />
                   )}
                   <Text style={styles.mediaBtnText}>
-                    {uploadingMedia === 'video' ? 'Envoi...' : 'Ajouter une vidéo'}
+                    {uploadingMedia === 'video'
+                      ? t('announcement.uploading', 'Envoi...')
+                      : t('announcement.addVideo', 'Ajouter une vidéo')}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -452,7 +468,7 @@ export default function AnnonceScreen() {
                     <View key={`vid-${idx}`} style={styles.videoChip}>
                       <Ionicons name="videocam" size={16} color="#93C5FD" />
                       <Text style={styles.videoChipText} numberOfLines={1}>
-                        Vidéo {idx + 1} ajoutée
+                        {t('announcement.videoAdded', { index: idx + 1, defaultValue: `Vidéo ${idx + 1} ajoutée` })}
                       </Text>
                       <TouchableOpacity
                         disabled={serviceDisabled}
@@ -467,7 +483,7 @@ export default function AnnonceScreen() {
                 </View>
               )}
 
-              <Text style={styles.label}>Lien (optionnel)</Text>
+              <Text style={styles.label}>{t('announcement.linkLabel', 'Lien (optionnel)')}</Text>
               <TextInput
                 style={styles.input}
                 value={newLinkUrl}
@@ -478,12 +494,12 @@ export default function AnnonceScreen() {
                 editable={!inputsDisabled}
               />
 
-              <Text style={styles.label}>Titre du lien (optionnel)</Text>
+              <Text style={styles.label}>{t('announcement.linkTitleLabel', 'Titre du lien (optionnel)')}</Text>
               <TextInput
                 style={styles.input}
                 value={newLinkTitle}
                 onChangeText={setNewLinkTitle}
-                placeholder="Ex : Voir mon site"
+                placeholder={t('announcement.linkTitlePlaceholder', 'Ex : Voir mon site')}
                 placeholderTextColor="#64748B"
                 editable={!inputsDisabled}
               />
@@ -502,10 +518,14 @@ export default function AnnonceScreen() {
                 ) : (
                   <Text style={styles.saveBtnText}>
                     {serviceDisabled
-                      ? 'Service momentanément indisponible'
+                      ? t('announcement.serviceUnavailableShort', 'Service momentanément indisponible')
                       : pendingFull
-                      ? `Limite atteinte (${MAX_PENDING_ANNOUNCEMENTS}/${MAX_PENDING_ANNOUNCEMENTS})`
-                      : 'Soumettre l’annonce'}
+                      ? t('announcement.limitReachedBtn', {
+                          count: MAX_PENDING_ANNOUNCEMENTS,
+                          max: MAX_PENDING_ANNOUNCEMENTS,
+                          defaultValue: `Limite atteinte (${MAX_PENDING_ANNOUNCEMENTS}/${MAX_PENDING_ANNOUNCEMENTS})`,
+                        })
+                      : t('announcement.submitBtn', 'Soumettre l’annonce')}
                   </Text>
                 )}
               </TouchableOpacity>
@@ -513,7 +533,10 @@ export default function AnnonceScreen() {
 
             <View style={styles.announcementListCol}>
               <Text style={styles.subTitle}>
-                En attente de validation ({pendingAnnouncements.length})
+                {t('announcement.pendingListTitle', {
+                  count: pendingAnnouncements.length,
+                  defaultValue: `En attente de validation (${pendingAnnouncements.length})`,
+                })}
               </Text>
 
               {loadingPending ? (
@@ -521,8 +544,8 @@ export default function AnnonceScreen() {
               ) : pendingAnnouncements.length === 0 ? (
                 <Text style={styles.emptyText}>
                   {serviceDisabled
-                    ? 'Service momentanément indisponible.'
-                    : 'Aucune annonce en attente.'}
+                    ? t('announcement.serviceUnavailable', 'Service momentanément indisponible.')
+                    : t('announcement.noPending', 'Aucune annonce en attente.')}
                 </Text>
               ) : (
                 pendingAnnouncements.map((item) => (
@@ -553,7 +576,10 @@ export default function AnnonceScreen() {
                     )}
                     {Array.isArray(item.video_urls) && item.video_urls.length > 0 && (
                       <Text style={styles.metaText}>
-                        🎬 {item.video_urls.length} vidéo(s) jointe(s)
+                        {t('announcement.videosAttached', {
+                          count: item.video_urls.length,
+                          defaultValue: `🎬 ${item.video_urls.length} vidéo(s) jointe(s)`,
+                        })}
                       </Text>
                     )}
                     {item.link_url ? (
@@ -568,7 +594,10 @@ export default function AnnonceScreen() {
                       </TouchableOpacity>
                     ) : null}
                     <Text style={styles.metaText}>
-                      Soumise le {formatDate(item.created_at)} • En attente
+                      {t('announcement.submittedOn', {
+                        date: formatDate(item.created_at, i18n.language),
+                        defaultValue: `Soumise le ${formatDate(item.created_at, i18n.language)} • En attente`,
+                      })}
                     </Text>
                   </View>
                 ))
