@@ -27,7 +27,6 @@ import i18next from '../i18n';
 import { SUPPORTED_LANGUAGES, AppLanguage, saveStoredLanguage } from '../services/storage';
 
 const SESSION_STORAGE_KEY = '@new_relation_user_session';
-const MAX_PENDING_ANNOUNCEMENTS = 5;
 
 type ObjectiveCategory = 'business' | 'love' | 'friendship';
 type AccountType = 'public' | 'private';
@@ -120,18 +119,6 @@ interface AnnouncementCommentItem {
   created_at: string;
   user?: ActivityUser | null;
   replies?: AnnouncementReplyItem[];
-}
-
-interface PendingAnnouncement {
-  id: string;
-  profile_id: string;
-  title: string;
-  content: string;
-  image_urls?: string[];
-  video_urls?: string[];
-  link_url?: string | null;
-  link_title?: string | null;
-  created_at: string;
 }
 
 interface PublishedAnnouncement {
@@ -305,21 +292,9 @@ export default function ProfileScreen() {
   const [replyInput, setReplyInput] = useState<string>('');
   const [submittingReply, setSubmittingReply] = useState<boolean>(false);
 
-  // Annonces (provisoires & publiées)
-  const [pendingAnnouncements, setPendingAnnouncements] = useState<PendingAnnouncement[]>([]);
+  // Annonces publiées
   const [publishedAnnouncements, setPublishedAnnouncements] = useState<PublishedAnnouncement[]>([]);
   const [loadingAnnouncements, setLoadingAnnouncements] = useState<boolean>(false);
-  const [announcementError, setAnnouncementError] = useState<string | null>(null);
-  const [announcementSuccess, setAnnouncementSuccess] = useState<string | null>(null);
-  const [newTitle, setNewTitle] = useState<string>('');
-  const [newContent, setNewContent] = useState<string>('');
-  const [newLinkUrl, setNewLinkUrl] = useState<string>('');
-  const [newLinkTitle, setNewLinkTitle] = useState<string>('');
-  const [newImageUrls, setNewImageUrls] = useState<string[]>([]);
-  const [newVideoUrls, setNewVideoUrls] = useState<string[]>([]);
-  const [uploadingMedia, setUploadingMedia] = useState<'image' | 'video' | null>(null);
-  const [creatingAnnouncement, setCreatingAnnouncement] = useState<boolean>(false);
-  const [deletingPendingId, setDeletingPendingId] = useState<string | null>(null);
 
   // Modale interactions annonce (likes, commentaires & réponses)
   const [announcementTarget, setAnnouncementTarget] = useState<PublishedAnnouncement | null>(null);
@@ -420,7 +395,7 @@ export default function ProfileScreen() {
 
   const uploadMediaViaSignedUrl = async (
     asset: ImagePicker.ImagePickerAsset,
-    context: 'avatar' | 'announcement_image' | 'announcement_video'
+    context: 'avatar'
   ): Promise<{ signed_url: string; path: string; public_url: string }> => {
     if (!session?.access_token) {
       throw new Error('Session expirée.');
@@ -436,8 +411,7 @@ export default function ProfileScreen() {
 
     const localFileResponse = await fetch(asset.uri);
     const fileBlob = await localFileResponse.blob();
-    const fallbackType = context === 'announcement_video' ? 'video/mp4' : 'image/jpeg';
-    const contentType = asset.mimeType || fileBlob.type || fallbackType;
+    const contentType = asset.mimeType || fileBlob.type || 'image/jpeg';
 
     const uploadRes = await fetch(signJson.signed_url, {
       method: 'PUT',
@@ -511,48 +485,6 @@ export default function ProfileScreen() {
       setStatusMessage({ type: 'error', text: err.message || 'Erreur lors de l’upload.' });
     } finally {
       setUploadingAvatar(false);
-    }
-  };
-
-  const pickAndUploadAnnouncementMedia = async (type: 'image' | 'video') => {
-    if (!session?.access_token || uploadingMedia) return;
-    setAnnouncementError(null);
-    setAnnouncementSuccess(null);
-
-    if (Platform.OS !== 'web') {
-      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) {
-        Alert.alert(
-          'Permission requise',
-          'Autorisez l’accès à votre galerie pour ajouter des médias à votre annonce.'
-        );
-        return;
-      }
-    }
-
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: type === 'image' ? ['images'] : ['videos'],
-      allowsEditing: false,
-      quality: 0.85,
-    });
-
-    if (result.canceled || !result.assets?.[0]) {
-      return;
-    }
-
-    setUploadingMedia(type);
-    try {
-      const context = type === 'image' ? 'announcement_image' : 'announcement_video';
-      const uploaded = await uploadMediaViaSignedUrl(result.assets[0], context);
-      if (type === 'image') {
-        setNewImageUrls((prev) => [...prev, uploaded.public_url]);
-      } else {
-        setNewVideoUrls((prev) => [...prev, uploaded.public_url]);
-      }
-    } catch (err: any) {
-      setAnnouncementError(err.message || 'Erreur lors de l’envoi du média.');
-    } finally {
-      setUploadingMedia(null);
     }
   };
 
@@ -737,14 +669,7 @@ export default function ProfileScreen() {
   const loadAnnouncements = async (token: string) => {
     setLoadingAnnouncements(true);
     try {
-      const [pendingRes, publishedRes] = await Promise.all([
-        callProfileBackend({ action: 'list_my_pending_announcements' }, token),
-        callProfileBackend({ action: 'list_my_announcements' }, token),
-      ]);
-
-      if (pendingRes.ok) {
-        setPendingAnnouncements(pendingRes.json.pending_announcements || []);
-      }
+      const publishedRes = await callProfileBackend({ action: 'list_my_announcements' }, token);
       if (publishedRes.ok) {
         setPublishedAnnouncements(publishedRes.json.announcements || []);
       }
@@ -763,82 +688,6 @@ export default function ProfileScreen() {
       }
     }
   }, [session?.access_token, profileData?.id, profileData?.account_type]);
-
-  const handleCreatePendingAnnouncement = async () => {
-    if (!session?.access_token) return;
-    setAnnouncementError(null);
-    setAnnouncementSuccess(null);
-
-    if (pendingAnnouncements.length >= MAX_PENDING_ANNOUNCEMENTS) {
-      setAnnouncementError(
-        `Limite atteinte (${MAX_PENDING_ANNOUNCEMENTS} annonces en attente maximum).`
-      );
-      return;
-    }
-
-    const title = newTitle.trim();
-    const content = newContent.trim();
-    if (title.length < 3) {
-      setAnnouncementError('Le titre doit contenir au moins 3 caractères.');
-      return;
-    }
-    if (content.length < 5) {
-      setAnnouncementError('Le contenu doit contenir au moins 5 caractères.');
-      return;
-    }
-
-    setCreatingAnnouncement(true);
-    try {
-      const { ok, json } = await callProfileBackend(
-        {
-          action: 'create_pending_announcement',
-          title,
-          content,
-          image_urls: newImageUrls,
-          video_urls: newVideoUrls,
-          link_url: newLinkUrl.trim() || undefined,
-          link_title: newLinkTitle.trim() || undefined,
-        },
-        session.access_token
-      );
-      if (!ok || !json.pending_announcement) {
-        throw new Error(json.error || 'Impossible de créer l’annonce provisoire.');
-      }
-
-      setPendingAnnouncements((prev) => [json.pending_announcement, ...prev]);
-      setNewTitle('');
-      setNewContent('');
-      setNewImageUrls([]);
-      setNewVideoUrls([]);
-      setNewLinkUrl('');
-      setNewLinkTitle('');
-      setAnnouncementSuccess('Annonce envoyée pour validation.');
-    } catch (err: any) {
-      setAnnouncementError(err.message || 'Erreur lors de la création de l’annonce.');
-    } finally {
-      setCreatingAnnouncement(false);
-    }
-  };
-
-  const handleDeletePendingAnnouncement = async (pendingId: string) => {
-    if (!session?.access_token) return;
-    setAnnouncementError(null);
-    setDeletingPendingId(pendingId);
-    try {
-      const { ok, json } = await callProfileBackend(
-        { action: 'delete_my_pending_announcement', pending_id: pendingId },
-        session.access_token
-      );
-      if (!ok) {
-        throw new Error(json.error || 'Impossible de supprimer cette annonce.');
-      }
-      setPendingAnnouncements((prev) => prev.filter((item) => item.id !== pendingId));
-    } catch (err: any) {
-      setAnnouncementError(err.message || 'Erreur lors de la suppression.');
-    } finally {
-      setDeletingPendingId(null);
-    }
-  };
 
   // ===== Actions Annonces publiées (likes, commentaires & réponses) =====
   const patchAnnouncement = (id: string, patch: Partial<PublishedAnnouncement>) => {
@@ -1075,7 +924,6 @@ export default function ProfileScreen() {
   const isPublicSaved = profileData?.account_type === 'public';
   const starsCount = profileData?.stars_count || 0;
   const starsSum = Number(profileData?.stars_sum ?? 0);
-  const pendingFull = pendingAnnouncements.length >= MAX_PENDING_ANNOUNCEMENTS;
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -1407,317 +1255,99 @@ export default function ProfileScreen() {
             </View>
           </View>
 
-          {/* ===== Mes annonces (provisoires & publiées) ===== */}
+          {/* ===== Mes annonces publiées ===== */}
           <View style={styles.announcementsWrap}>
             <View style={styles.announcementsHeaderRow}>
-              <Text style={styles.colTitle}>Mes annonces</Text>
-              <View style={[styles.pendingBadge, pendingFull && styles.pendingBadgeFull]}>
-                <Text style={[styles.pendingBadgeText, pendingFull && styles.pendingBadgeTextFull]}>
-                  En attente : {pendingAnnouncements.length}/{MAX_PENDING_ANNOUNCEMENTS}
-                </Text>
-              </View>
+              <Text style={styles.colTitle}>
+                Mes annonces ({publishedAnnouncements.length})
+              </Text>
+              <TouchableOpacity
+                style={styles.createAnnouncementBtn}
+                activeOpacity={0.85}
+                onPress={() => router.push('/annonce' as any)}
+              >
+                <Ionicons name="add-circle-outline" size={18} color="#FFFFFF" />
+                <Text style={styles.createAnnouncementBtnText}>Créer une annonce</Text>
+              </TouchableOpacity>
             </View>
 
-            {announcementError && (
-              <View style={styles.errorBanner}>
-                <Text style={styles.errorBannerText}>{announcementError}</Text>
-              </View>
-            )}
-
-            {announcementSuccess && (
-              <View style={[styles.statusBanner, styles.statusSuccess]}>
-                <Text style={styles.statusSuccessText}>{announcementSuccess}</Text>
-              </View>
-            )}
-
-            <View style={styles.announcementsRow}>
-              <View style={styles.announcementFormCol}>
-                <Text style={styles.subTitle}>Nouvelle annonce (validation requise)</Text>
-
-                <Text style={styles.label}>Titre</Text>
-                <TextInput
-                  style={styles.input}
-                  value={newTitle}
-                  onChangeText={setNewTitle}
-                  placeholder="Titre de votre annonce (min. 3 caractères)"
-                  placeholderTextColor="#64748B"
-                  editable={!pendingFull && !creatingAnnouncement}
-                />
-
-                <Text style={styles.label}>Contenu</Text>
-                <TextInput
-                  style={[styles.input, styles.announcementTextArea]}
-                  value={newContent}
-                  onChangeText={setNewContent}
-                  placeholder="Décrivez votre annonce en détail..."
-                  placeholderTextColor="#64748B"
-                  multiline
-                  numberOfLines={4}
-                  editable={!pendingFull && !creatingAnnouncement}
-                />
-
-                <Text style={styles.label}>Médias (images & vidéos)</Text>
-                <View style={styles.mediaActionsRow}>
-                  <TouchableOpacity
-                    style={[
-                      styles.mediaBtn,
-                      (pendingFull || Boolean(uploadingMedia)) && styles.btnDisabled,
-                    ]}
-                    onPress={() => pickAndUploadAnnouncementMedia('image')}
-                    disabled={pendingFull || Boolean(uploadingMedia)}
-                  >
-                    {uploadingMedia === 'image' ? (
-                      <ActivityIndicator size="small" color="#93C5FD" />
-                    ) : (
-                      <Ionicons name="image-outline" size={18} color="#93C5FD" />
-                    )}
-                    <Text style={styles.mediaBtnText}>
-                      {uploadingMedia === 'image' ? 'Envoi...' : 'Ajouter une image'}
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[
-                      styles.mediaBtn,
-                      (pendingFull || Boolean(uploadingMedia)) && styles.btnDisabled,
-                    ]}
-                    onPress={() => pickAndUploadAnnouncementMedia('video')}
-                    disabled={pendingFull || Boolean(uploadingMedia)}
-                  >
-                    {uploadingMedia === 'video' ? (
-                      <ActivityIndicator size="small" color="#93C5FD" />
-                    ) : (
-                      <Ionicons name="videocam-outline" size={18} color="#93C5FD" />
-                    )}
-                    <Text style={styles.mediaBtnText}>
-                      {uploadingMedia === 'video' ? 'Envoi...' : 'Ajouter une vidéo'}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-
-                {newImageUrls.length > 0 && (
-                  <View style={styles.mediaPreviewRow}>
-                    {newImageUrls.map((url, idx) => (
-                      <View key={`img-${idx}`} style={styles.mediaThumbWrap}>
-                        <Image source={{ uri: url }} style={styles.mediaThumb} />
-                        <TouchableOpacity
-                          style={styles.mediaRemoveBtn}
-                          onPress={() =>
-                            setNewImageUrls((prev) => prev.filter((_, i) => i !== idx))
-                          }
-                        >
-                          <Ionicons name="close" size={14} color="#FFFFFF" />
-                        </TouchableOpacity>
-                      </View>
-                    ))}
-                  </View>
-                )}
-
-                {newVideoUrls.length > 0 && (
-                  <View style={styles.videoListWrap}>
-                    {newVideoUrls.map((url, idx) => (
-                      <View key={`vid-${idx}`} style={styles.videoChip}>
-                        <Ionicons name="videocam" size={16} color="#93C5FD" />
-                        <Text style={styles.videoChipText} numberOfLines={1}>
-                          Vidéo {idx + 1} ajoutée
-                        </Text>
-                        <TouchableOpacity
-                          onPress={() =>
-                            setNewVideoUrls((prev) => prev.filter((_, i) => i !== idx))
-                          }
-                        >
-                          <Ionicons name="close-circle" size={18} color="#EF4444" />
-                        </TouchableOpacity>
-                      </View>
-                    ))}
-                  </View>
-                )}
-
-                <Text style={styles.label}>Lien (optionnel)</Text>
-                <TextInput
-                  style={styles.input}
-                  value={newLinkUrl}
-                  onChangeText={setNewLinkUrl}
-                  placeholder="https://..."
-                  placeholderTextColor="#64748B"
-                  autoCapitalize="none"
-                  editable={!pendingFull && !creatingAnnouncement}
-                />
-
-                <Text style={styles.label}>Titre du lien (optionnel)</Text>
-                <TextInput
-                  style={styles.input}
-                  value={newLinkTitle}
-                  onChangeText={setNewLinkTitle}
-                  placeholder="Ex : Voir mon site"
-                  placeholderTextColor="#64748B"
-                  editable={!pendingFull && !creatingAnnouncement}
-                />
-
-                <TouchableOpacity
-                  style={[
-                    styles.saveBtn,
-                    (pendingFull || creatingAnnouncement || Boolean(uploadingMedia)) &&
-                      styles.btnDisabled,
-                  ]}
-                  onPress={handleCreatePendingAnnouncement}
-                  disabled={pendingFull || creatingAnnouncement || Boolean(uploadingMedia)}
-                  activeOpacity={0.85}
-                >
-                  {creatingAnnouncement ? (
-                    <ActivityIndicator color="#FFFFFF" />
-                  ) : (
-                    <Text style={styles.saveBtnText}>
-                      {pendingFull
-                        ? `Limite atteinte (${MAX_PENDING_ANNOUNCEMENTS}/${MAX_PENDING_ANNOUNCEMENTS})`
-                        : 'Soumettre l’annonce'}
+            {loadingAnnouncements ? (
+              <ActivityIndicator color="#3B82F6" style={{ marginVertical: 14 }} />
+            ) : publishedAnnouncements.length === 0 ? (
+              <Text style={styles.emptyText}>Aucune annonce publiée pour le moment.</Text>
+            ) : (
+              publishedAnnouncements.map((item) => (
+                <View key={item.id} style={styles.announcementCard}>
+                  <Text style={styles.announcementCardTitle} numberOfLines={2}>
+                    {item.title}
+                  </Text>
+                  <RenderVerifiedLinksText
+                    text={item.content}
+                    isAuthorVerified={isVerified}
+                    textStyle={styles.announcementCardBody}
+                  />
+                  {Array.isArray(item.image_urls) && item.image_urls.length > 0 && (
+                    <View style={styles.mediaPreviewRow}>
+                      {item.image_urls.map((url, idx) => (
+                        <Image key={idx} source={{ uri: url }} style={styles.cardImageThumb} />
+                      ))}
+                    </View>
+                  )}
+                  {Array.isArray(item.video_urls) && item.video_urls.length > 0 && (
+                    <Text style={styles.metaText}>
+                      🎬 {item.video_urls.length} vidéo(s) jointe(s)
                     </Text>
                   )}
-                </TouchableOpacity>
-              </View>
-
-              <View style={styles.announcementListCol}>
-                <Text style={styles.subTitle}>
-                  En attente de validation ({pendingAnnouncements.length})
-                </Text>
-
-                {loadingAnnouncements ? (
-                  <ActivityIndicator color="#3B82F6" style={{ marginVertical: 14 }} />
-                ) : pendingAnnouncements.length === 0 ? (
-                  <Text style={styles.emptyText}>Aucune annonce en attente.</Text>
-                ) : (
-                  pendingAnnouncements.map((item) => (
-                    <View key={item.id} style={styles.announcementCard}>
-                      <View style={styles.announcementCardHeader}>
-                        <Text style={styles.announcementCardTitle} numberOfLines={2}>
-                          {item.title}
-                        </Text>
-                        <TouchableOpacity
-                          onPress={() => handleDeletePendingAnnouncement(item.id)}
-                          disabled={deletingPendingId === item.id}
-                          style={{ padding: 4 }}
-                        >
-                          {deletingPendingId === item.id ? (
-                            <ActivityIndicator size="small" color="#EF4444" />
-                          ) : (
-                            <Ionicons name="trash-outline" size={18} color="#EF4444" />
-                          )}
-                        </TouchableOpacity>
-                      </View>
-                      <Text style={styles.announcementCardBody}>{item.content}</Text>
-                      {Array.isArray(item.image_urls) && item.image_urls.length > 0 && (
-                        <View style={styles.mediaPreviewRow}>
-                          {item.image_urls.map((url, idx) => (
-                            <Image key={idx} source={{ uri: url }} style={styles.cardImageThumb} />
-                          ))}
-                        </View>
-                      )}
-                      {Array.isArray(item.video_urls) && item.video_urls.length > 0 && (
-                        <Text style={styles.metaText}>
-                          🎬 {item.video_urls.length} vidéo(s) jointe(s)
-                        </Text>
-                      )}
-                      {item.link_url ? (
-                        <TouchableOpacity
-                          onPress={() => Linking.openURL(item.link_url!).catch(() => {})}
-                          style={styles.announcementLinkRow}
-                        >
-                          <Ionicons name="link-outline" size={14} color="#60A5FA" />
-                          <Text style={styles.linkText} numberOfLines={1}>
-                            {item.link_title || item.link_url}
-                          </Text>
-                        </TouchableOpacity>
-                      ) : null}
-                      <Text style={styles.metaText}>
-                        Soumise le {formatDate(item.created_at)} • En attente
+                  {item.link_url ? (
+                    <TouchableOpacity
+                      onPress={() => Linking.openURL(item.link_url!).catch(() => {})}
+                      style={styles.announcementLinkRow}
+                    >
+                      <Ionicons name="link-outline" size={14} color="#60A5FA" />
+                      <Text style={styles.linkText} numberOfLines={1}>
+                        {item.link_title || item.link_url}
                       </Text>
-                    </View>
-                  ))
-                )}
-
-                <Text style={[styles.subTitle, { marginTop: 24 }]}>
-                  Annonces publiées ({publishedAnnouncements.length})
-                </Text>
-
-                {loadingAnnouncements ? (
-                  <ActivityIndicator color="#3B82F6" style={{ marginVertical: 14 }} />
-                ) : publishedAnnouncements.length === 0 ? (
-                  <Text style={styles.emptyText}>Aucune annonce publiée pour le moment.</Text>
-                ) : (
-                  publishedAnnouncements.map((item) => (
-                    <View key={item.id} style={styles.announcementCard}>
-                      <Text style={styles.announcementCardTitle} numberOfLines={2}>
-                        {item.title}
-                      </Text>
-                      <RenderVerifiedLinksText
-                        text={item.content}
-                        isAuthorVerified={isVerified}
-                        textStyle={styles.announcementCardBody}
+                    </TouchableOpacity>
+                  ) : null}
+                  <View style={styles.announcementStatsRow}>
+                    <TouchableOpacity
+                      style={styles.announcementStatBtn}
+                      accessibilityLabel="Liker l'annonce"
+                      onPress={() => handleToggleAnnouncementLike(item)}
+                      disabled={Boolean(likingAnnouncementIds[item.id])}
+                    >
+                      <Ionicons
+                        name={item.liked_by_me ? 'heart' : 'heart-outline'}
+                        size={18}
+                        color={item.liked_by_me ? '#EF4444' : '#94A3B8'}
                       />
-                      {Array.isArray(item.image_urls) && item.image_urls.length > 0 && (
-                        <View style={styles.mediaPreviewRow}>
-                          {item.image_urls.map((url, idx) => (
-                            <Image key={idx} source={{ uri: url }} style={styles.cardImageThumb} />
-                          ))}
-                        </View>
-                      )}
-                      {Array.isArray(item.video_urls) && item.video_urls.length > 0 && (
-                        <Text style={styles.metaText}>
-                          🎬 {item.video_urls.length} vidéo(s) jointe(s)
-                        </Text>
-                      )}
-                      {item.link_url ? (
-                        <TouchableOpacity
-                          onPress={() => Linking.openURL(item.link_url!).catch(() => {})}
-                          style={styles.announcementLinkRow}
-                        >
-                          <Ionicons name="link-outline" size={14} color="#60A5FA" />
-                          <Text style={styles.linkText} numberOfLines={1}>
-                            {item.link_title || item.link_url}
-                          </Text>
-                        </TouchableOpacity>
-                      ) : null}
-                      <View style={styles.announcementStatsRow}>
-                        <TouchableOpacity
-                          style={styles.announcementStatBtn}
-                          accessibilityLabel="Liker l'annonce"
-                          onPress={() => handleToggleAnnouncementLike(item)}
-                          disabled={Boolean(likingAnnouncementIds[item.id])}
-                        >
-                          <Ionicons
-                            name={item.liked_by_me ? 'heart' : 'heart-outline'}
-                            size={18}
-                            color={item.liked_by_me ? '#EF4444' : '#94A3B8'}
-                          />
-                          <Text style={styles.statTextInline}>{item.likes_count || 0}</Text>
-                        </TouchableOpacity>
+                      <Text style={styles.statTextInline}>{item.likes_count || 0}</Text>
+                    </TouchableOpacity>
 
-                        <TouchableOpacity
-                          style={styles.announcementStatBtn}
-                          accessibilityLabel="Voir les likes"
-                          onPress={() => openAnnouncementModal(item, 'likes')}
-                        >
-                          <Text style={styles.statSubText}>Likes</Text>
-                        </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.announcementStatBtn}
+                      accessibilityLabel="Voir les likes"
+                      onPress={() => openAnnouncementModal(item, 'likes')}
+                    >
+                      <Text style={styles.statSubText}>Likes</Text>
+                    </TouchableOpacity>
 
-                        <TouchableOpacity
-                          style={styles.announcementStatBtn}
-                          accessibilityLabel="Commentaires de l'annonce"
-                          onPress={() => openAnnouncementModal(item, 'comments')}
-                        >
-                          <Ionicons name="chatbubble-outline" size={17} color="#94A3B8" />
-                          <Text style={styles.statTextInline}>{item.comments_count || 0}</Text>
-                        </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.announcementStatBtn}
+                      accessibilityLabel="Commentaires de l'annonce"
+                      onPress={() => openAnnouncementModal(item, 'comments')}
+                    >
+                      <Ionicons name="chatbubble-outline" size={17} color="#94A3B8" />
+                      <Text style={styles.statTextInline}>{item.comments_count || 0}</Text>
+                    </TouchableOpacity>
 
-                        <Text style={[styles.metaText, { marginLeft: 'auto', marginTop: 0 }]}>
-                          {formatDate(item.created_at)}
-                        </Text>
-                      </View>
-                    </View>
-                  ))
-                )}
-              </View>
-            </View>
+                    <Text style={[styles.metaText, { marginLeft: 'auto', marginTop: 0 }]}>
+                      {formatDate(item.created_at)}
+                    </Text>
+                  </View>
+                </View>
+              ))
+            )}
           </View>
 
           {isPublicSaved && (
@@ -2201,80 +1831,12 @@ export default function ProfileScreen() {
 }
 
 const styles = StyleSheet.create({
-  mediaActionsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-  },
-  mediaBtn: {
-    flexGrow: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 11,
-    paddingHorizontal: 12,
-    borderRadius: 12,
-    backgroundColor: 'rgba(59, 130, 246, 0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(59, 130, 246, 0.35)',
-  },
-  mediaBtnText: {
-    color: '#93C5FD',
-    fontSize: 13,
-    fontWeight: '700',
-  },
   mediaPreviewRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
     marginTop: 10,
     marginBottom: 4,
-  },
-  mediaThumbWrap: {
-    position: 'relative',
-    width: 72,
-    height: 72,
-    borderRadius: 10,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: 'rgba(148, 163, 184, 0.3)',
-  },
-  mediaThumb: {
-    width: '100%',
-    height: '100%',
-  },
-  mediaRemoveBtn: {
-    position: 'absolute',
-    top: 4,
-    right: 4,
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: 'rgba(7, 14, 38, 0.85)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  videoListWrap: {
-    marginTop: 10,
-    gap: 6,
-  },
-  videoChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 10,
-    backgroundColor: '#0D1B4B',
-    borderWidth: 1,
-    borderColor: 'rgba(148, 163, 184, 0.25)',
-  },
-  videoChipText: {
-    flex: 1,
-    color: '#E2E8F0',
-    fontSize: 13,
-    fontWeight: '600',
   },
   cardImageThumb: {
     width: 64,
@@ -2296,58 +1858,19 @@ const styles = StyleSheet.create({
     gap: 10,
     marginBottom: 6,
   },
-  announcementsRow: {
+  createAnnouncementBtn: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    columnGap: 40,
-    marginTop: 8,
-  },
-  announcementFormCol: {
-    flexGrow: 1,
-    flexShrink: 1,
-    flexBasis: 360,
-    maxWidth: '100%',
-    paddingTop: 12,
-  },
-  announcementListCol: {
-    flexGrow: 1.2,
-    flexShrink: 1,
-    flexBasis: 400,
-    maxWidth: '100%',
-    paddingTop: 12,
-  },
-  subTitle: {
-    color: '#E2E8F0',
-    fontSize: 14,
-    fontWeight: '700',
-    marginBottom: 6,
-  },
-  pendingBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    alignItems: 'center',
+    gap: 7,
+    backgroundColor: '#3B82F6',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
     borderRadius: 999,
-    backgroundColor: 'rgba(59, 130, 246, 0.16)',
-    borderWidth: 1,
-    borderColor: 'rgba(59, 130, 246, 0.45)',
   },
-  pendingBadgeFull: {
-    backgroundColor: 'rgba(245, 158, 11, 0.16)',
-    borderColor: 'rgba(245, 158, 11, 0.5)',
-  },
-  pendingBadgeText: {
-    color: '#93C5FD',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  pendingBadgeTextFull: {
-    color: '#FCD34D',
-  },
-  announcementTextArea: {
-    minHeight: 100,
-    textAlignVertical: 'top',
-  },
-  btnDisabled: {
-    opacity: 0.5,
+  createAnnouncementBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '800',
   },
   announcementCard: {
     backgroundColor: '#0D1B4B',
@@ -2356,12 +1879,6 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     padding: 14,
     marginTop: 10,
-  },
-  announcementCardHeader: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: 10,
   },
   announcementCardTitle: {
     flex: 1,
