@@ -26,12 +26,6 @@
   },
   "announcement": {
     "serviceUnavailable": "Service momentanément indisponible.",
-        "like_this": "J'aime",
-    "liked_this": "Aimé",
-    "likes": "j'aime",
-    "comments_tab": "Commentaires",
-    "likes_tab": "J'aime",
-    "login_to_interact": "Connectez-vous pour interagir"
     "serviceUnavailableShort": "Service momentanément indisponible",
     "sessionExpired": "Session expirée.",
     "uploadAuthError": "Impossible d’obtenir l’autorisation d’upload.",
@@ -68,7 +62,37 @@
     "pendingListTitle": "En attente de validation ({{count}})",
     "noPending": "Aucune annonce en attente.",
     "videosAttached": "🎬 {{count}} vidéo(s) jointe(s)",
-    "submittedOn": "Soumise le {{date}} • En attente"
+    "submittedOn": "Soumise le {{date}} • En attente",
+    "badge": "Annonce",
+    "watch_video": "Regarder la vidéo",
+    "watch_video_n": "Regarder la vidéo {{index}}",
+    "likes": "j'aime",
+    "like_this": "J'aime",
+    "unlike_this": "Aimé",
+    "comments_tab": "Commentaires ({{count}})",
+    "likes_tab": "J'aime ({{count}})",
+    "empty_likes": "Aucun j'aime pour le moment.",
+    "empty_comments": "Aucun commentaire pour le moment.",
+    "default_user": "Utilisateur",
+    "reply": "Répondre",
+    "replying_to": "Réponse à {{name}}",
+    "placeholder_reply": "Écrire une réponse...",
+    "placeholder_comment": "Écrire un commentaire...",
+    "login_to_interact": "Connectez-vous pour interagir",
+    "a11y": {
+      "like": "Aimer cette annonce",
+      "view_likes": "Voir les j’aime",
+      "comments": "Voir les commentaires",
+      "close_image": "Fermer l’image"
+    },
+    "errors": {
+      "load_incomplete": "Impossible de charger toutes les interactions.",
+      "load_failed": "Impossible de charger les interactions.",
+      "like_failed": "Impossible de mettre à jour le j’aime.",
+      "send_failed": "Impossible d’envoyer le message.",
+      "publish_failed": "Impossible de publier le commentaire.",
+      "delete_failed": "Impossible de supprimer."
+    }
   },
   "conversations": {
     "startChat": "Démarrer la discussion",
