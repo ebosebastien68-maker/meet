@@ -14,6 +14,7 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+import { useTranslation } from 'react-i18next';
 import { API_BASE_URL } from '../lib/api';
 import {
   getWebPushStatus,
@@ -50,52 +51,60 @@ interface NotificationItem {
 
 const CATEGORY_CONFIG: Record<
   NotificationCategory,
-  { label: string; icon: keyof typeof Ionicons.glyphMap; color: string; bg: string }
+  { labelKey: string; defaultLabel: string; icon: keyof typeof Ionicons.glyphMap; color: string; bg: string }
 > = {
   system: {
-    label: 'Système',
+    labelKey: 'notifications.catSystem',
+    defaultLabel: 'Système',
     icon: 'information-circle',
     color: '#F59E0B',
     bg: 'rgba(245, 158, 11, 0.15)',
   },
   message: {
-    label: 'Message',
+    labelKey: 'notifications.catMessage',
+    defaultLabel: 'Message',
     icon: 'chatbubble-ellipses',
     color: '#3B82F6',
     bg: 'rgba(59, 130, 246, 0.15)',
   },
   profile_comment: {
-    label: 'Commentaire',
+    labelKey: 'notifications.catProfileComment',
+    defaultLabel: 'Commentaire',
     icon: 'chatbubble',
     color: '#10B981',
     bg: 'rgba(16, 185, 129, 0.15)',
   },
   profile_comment_reply: {
-    label: 'Réponse',
+    labelKey: 'notifications.catProfileReply',
+    defaultLabel: 'Réponse',
     icon: 'return-down-forward',
     color: '#A78BFA',
     bg: 'rgba(167, 139, 250, 0.15)',
   },
   profile_star: {
-    label: 'Étoile',
+    labelKey: 'notifications.catProfileStar',
+    defaultLabel: 'Étoile',
     icon: 'star',
     color: '#FBBF24',
     bg: 'rgba(251, 191, 36, 0.15)',
   },
   announcement_like: {
-    label: 'Like annonce',
+    labelKey: 'notifications.catAnnouncementLike',
+    defaultLabel: 'Like annonce',
     icon: 'heart',
     color: '#EF4444',
     bg: 'rgba(239, 68, 68, 0.15)',
   },
   announcement_comment: {
-    label: 'Commentaire annonce',
+    labelKey: 'notifications.catAnnouncementComment',
+    defaultLabel: 'Commentaire annonce',
     icon: 'megaphone',
     color: '#F59E0B',
     bg: 'rgba(245, 158, 11, 0.15)',
   },
   announcement_reply: {
-    label: 'Réponse annonce',
+    labelKey: 'notifications.catAnnouncementReply',
+    defaultLabel: 'Réponse annonce',
     icon: 'return-down-forward',
     color: '#A78BFA',
     bg: 'rgba(167, 139, 250, 0.15)',
@@ -103,30 +112,15 @@ const CATEGORY_CONFIG: Record<
 };
 
 const FALLBACK_CONFIG = {
-  label: 'Notification',
+  labelKey: 'notifications.catFallback',
+  defaultLabel: 'Notification',
   icon: 'notifications' as keyof typeof Ionicons.glyphMap,
   color: '#94A3B8',
   bg: 'rgba(148, 163, 184, 0.15)',
 };
 
-function formatRelative(iso: string): string {
-  const time = new Date(iso).getTime();
-  if (!Number.isFinite(time)) return '';
-  const minutes = Math.floor((Date.now() - time) / 60000);
-  if (minutes < 1) return 'À l’instant';
-  if (minutes < 60) return `Il y a ${minutes} min`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `Il y a ${hours} h`;
-  const days = Math.floor(hours / 24);
-  if (days < 7) return `Il y a ${days} j`;
-  return new Date(iso).toLocaleDateString('fr-FR', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  });
-}
-
 export default function NotificationsScreen() {
+  const { t, i18n } = useTranslation();
   const router = useRouter();
 
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -140,6 +134,27 @@ export default function NotificationsScreen() {
   const [pushStatus, setPushStatus] = useState<WebPushStatus>('unsupported');
   const [pushBusy, setPushBusy] = useState<boolean>(false);
   const [pushMessage, setPushMessage] = useState<string | null>(null);
+
+  const formatRelative = useCallback(
+    (iso: string): string => {
+      const time = new Date(iso).getTime();
+      if (!Number.isFinite(time)) return '';
+      const minutes = Math.floor((Date.now() - time) / 60000);
+      if (minutes < 1) return t('notifications.justNow', 'À l’instant');
+      if (minutes < 60) return t('notifications.minutesAgo', { count: minutes, defaultValue: `Il y a ${minutes} min` });
+      const hours = Math.floor(minutes / 60);
+      if (hours < 24) return t('notifications.hoursAgo', { count: hours, defaultValue: `Il y a ${hours} h` });
+      const days = Math.floor(hours / 24);
+      if (days < 7) return t('notifications.daysAgo', { count: days, defaultValue: `Il y a ${days} j` });
+      const locale = i18n.language.startsWith('en') ? 'en-US' : i18n.language.startsWith('es') ? 'es-ES' : i18n.language.startsWith('pt') ? 'pt-BR' : 'fr-FR';
+      return new Date(iso).toLocaleDateString(locale, {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+      });
+    },
+    [i18n.language, t]
+  );
 
   const getToken = useCallback(async (): Promise<string | null> => {
     try {
@@ -182,18 +197,18 @@ export default function NotificationsScreen() {
 
         const { ok, json } = await callNotificationsApi({ action: 'list', limit: 50 }, token);
         if (!ok) {
-          throw new Error(json?.error || 'Impossible de charger les notifications.');
+          throw new Error(json?.error || t('notifications.loadError', 'Impossible de charger les notifications.'));
         }
 
         setNotifications(Array.isArray(json.notifications) ? json.notifications : []);
       } catch (err: any) {
-        setError(err?.message || 'Impossible de contacter le serveur.');
+        setError(err?.message || t('notifications.serverError', 'Impossible de contacter le serveur.'));
       } finally {
         setLoading(false);
         setRefreshing(false);
       }
     },
-    [getToken, callNotificationsApi]
+    [getToken, callNotificationsApi, t]
   );
 
   useEffect(() => {
@@ -219,7 +234,7 @@ export default function NotificationsScreen() {
             params: {
               id: item.actor_id,
               conversationId: item.reference_id ?? '',
-              name: item.actor_full_name ?? 'Conversation',
+              name: item.actor_full_name ?? t('notifications.defaultConversation', 'Conversation'),
               verified: '0',
             },
           });
@@ -229,7 +244,6 @@ export default function NotificationsScreen() {
         return;
       }
 
-      // Étoiles et commentaires reçus : visibles sur « Mon profil »
       if (
         item.category === 'profile_comment' ||
         item.category === 'profile_comment_reply' ||
@@ -239,7 +253,6 @@ export default function NotificationsScreen() {
         return;
       }
 
-      // Annonces : retour au fil principal (les annonces sont affichées dans l'intervalle des profils)
       if (
         item.category === 'announcement_like' ||
         item.category === 'announcement_comment' ||
@@ -248,7 +261,7 @@ export default function NotificationsScreen() {
         router.replace('/');
       }
     },
-    [getToken, callNotificationsApi, router]
+    [getToken, callNotificationsApi, router, t]
   );
 
   const markAllRead = useCallback(async () => {
@@ -280,7 +293,10 @@ export default function NotificationsScreen() {
       const ok = await registerWebPush();
       if (!ok) {
         setPushMessage(
-          'Impossible d’activer les notifications. Vérifiez que vous les avez autorisées dans votre navigateur.'
+          t(
+            'notifications.pushEnableError',
+            'Impossible d’activer les notifications. Vérifiez que vous les avez autorisées dans votre navigateur.'
+          )
         );
       }
     } finally {
@@ -313,7 +329,9 @@ export default function NotificationsScreen() {
 
         <View style={{ flex: 1 }}>
           <View style={styles.itemTop}>
-            <Text style={[styles.categoryLabel, { color: cfg.color }]}>{cfg.label}</Text>
+            <Text style={[styles.categoryLabel, { color: cfg.color }]}>
+              {t(cfg.labelKey, cfg.defaultLabel)}
+            </Text>
             <Text style={styles.dateText}>{formatRelative(item.created_at)}</Text>
           </View>
 
@@ -332,13 +350,16 @@ export default function NotificationsScreen() {
     <SafeAreaView style={styles.safeArea}>
       <StatusBar barStyle="light-content" backgroundColor="#070E26" />
 
-      {/* EN-TÊTE */}
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} accessibilityLabel="Retour" onPress={goHome}>
+        <TouchableOpacity
+          style={styles.backBtn}
+          accessibilityLabel={t('notifications.back', 'Retour')}
+          onPress={goHome}
+        >
           <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
         </TouchableOpacity>
 
-        <Text style={styles.headerTitle}>Notifications</Text>
+        <Text style={styles.headerTitle}>{t('notifications.headerTitle', 'Notifications')}</Text>
 
         <TouchableOpacity
           style={[styles.markAllBtn, !canMarkAll && styles.disabledBtn]}
@@ -348,7 +369,7 @@ export default function NotificationsScreen() {
           {markingAll ? (
             <ActivityIndicator size="small" color="#93C5FD" />
           ) : (
-            <Text style={styles.markAllText}>Tout lire</Text>
+            <Text style={styles.markAllText}>{t('notifications.markAllRead', 'Tout lire')}</Text>
           )}
         </TouchableOpacity>
       </View>
@@ -363,13 +384,13 @@ export default function NotificationsScreen() {
         <View style={styles.pushBanner}>
           <Ionicons name="notifications-outline" size={22} color="#93C5FD" />
           <Text style={styles.pushBannerText}>
-            Activez les notifications pour être alerté même quand MEET est fermé.
+            {t('notifications.pushBannerText', 'Activez les notifications pour être alerté même quand MEET est fermé.')}
           </Text>
           <TouchableOpacity style={styles.pushBtn} onPress={handleEnablePush} disabled={pushBusy}>
             {pushBusy ? (
               <ActivityIndicator size="small" color="#FFFFFF" />
             ) : (
-              <Text style={styles.pushBtnText}>Activer</Text>
+              <Text style={styles.pushBtnText}>{t('notifications.pushEnable', 'Activer')}</Text>
             )}
           </TouchableOpacity>
         </View>
@@ -378,9 +399,13 @@ export default function NotificationsScreen() {
       {!sessionMissing && pushStatus === 'enabled' && (
         <View style={styles.pushEnabledRow}>
           <Ionicons name="checkmark-circle" size={18} color="#10B981" />
-          <Text style={styles.pushEnabledText}>Notifications activées sur cet appareil</Text>
+          <Text style={styles.pushEnabledText}>
+            {t('notifications.pushEnabledText', 'Notifications activées sur cet appareil')}
+          </Text>
           <TouchableOpacity onPress={handleDisablePush} disabled={pushBusy}>
-            <Text style={styles.pushLink}>{pushBusy ? '...' : 'Désactiver'}</Text>
+            <Text style={styles.pushLink}>
+              {pushBusy ? '...' : t('notifications.pushDisable', 'Désactiver')}
+            </Text>
           </TouchableOpacity>
         </View>
       )}
@@ -389,8 +414,10 @@ export default function NotificationsScreen() {
         <View style={styles.pushBlocked}>
           <Ionicons name="notifications-off-outline" size={20} color="#F59E0B" />
           <Text style={styles.pushBlockedText}>
-            Les notifications sont bloquées pour ce site. Autorisez-les dans les réglages de votre
-            navigateur, puis rechargez la page.
+            {t(
+              'notifications.pushBlockedText',
+              'Les notifications sont bloquées pour ce site. Autorisez-les dans les réglages de votre navigateur, puis rechargez la page.'
+            )}
           </Text>
         </View>
       )}
@@ -408,10 +435,12 @@ export default function NotificationsScreen() {
       ) : sessionMissing ? (
         <View style={styles.centerState}>
           <Ionicons name="lock-closed-outline" size={44} color="#64748B" />
-          <Text style={styles.emptyTitle}>Session expirée</Text>
-          <Text style={styles.emptyText}>Veuillez vous reconnecter pour voir vos notifications.</Text>
+          <Text style={styles.emptyTitle}>{t('notifications.sessionExpired', 'Session expirée')}</Text>
+          <Text style={styles.emptyText}>
+            {t('notifications.reconnectMsg', 'Veuillez vous reconnecter pour voir vos notifications.')}
+          </Text>
           <TouchableOpacity style={styles.primaryBtn} onPress={goHome}>
-            <Text style={styles.primaryBtnText}>Retour à l’accueil</Text>
+            <Text style={styles.primaryBtnText}>{t('notifications.backHome', 'Retour à l’accueil')}</Text>
           </TouchableOpacity>
         </View>
       ) : (
@@ -430,9 +459,9 @@ export default function NotificationsScreen() {
           ListEmptyComponent={
             <View style={styles.centerState}>
               <Ionicons name="checkmark-done-circle-outline" size={56} color="#10B981" />
-              <Text style={styles.emptyTitle}>Vous êtes à jour</Text>
+              <Text style={styles.emptyTitle}>{t('notifications.allCaughtUp', 'Vous êtes à jour')}</Text>
               <Text style={styles.emptyText}>
-                Les nouvelles notifications apparaîtront ici.
+                {t('notifications.newWillAppear', 'Les nouvelles notifications apparaîtront ici.')}
               </Text>
             </View>
           }
@@ -501,8 +530,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
   },
-
-  // Notifications push
   pushBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -570,8 +597,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 18,
   },
-
-  // Liste plein écran, séparateurs fins
   item: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -622,8 +647,6 @@ const styles = StyleSheet.create({
     height: 9,
     borderRadius: 5,
   },
-
-  // États
   emptyContainer: {
     flexGrow: 1,
     justifyContent: 'center',
