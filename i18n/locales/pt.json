@@ -1,4 +1,4 @@
-// locales/pt.json
+
 {
   "install": {
     "title": "Instale o MEET",
@@ -129,5 +129,97 @@
       "body": "Não há mais perfis nem anúncios no momento. Volte em breve!"
     },
     "language_modal_title": "Escolher idioma"
+  },
+  // locales/pt.json (sections à ajouter)
+{
+  "announcement": {
+    "badge": "Anúncio",
+    "watch_video": "Ver vídeo",
+    "watch_video_n": "Ver vídeo {{index}}",
+    "likes": "Curtidas",
+    "like_this": "Curtir este anúncio",
+    "unlike_this": "Remover minha curtida",
+    "comments_tab": "Comentários ({{count}})",
+    "likes_tab": "Curtidas ({{count}})",
+    "empty_likes": "Nenhuma curtida no momento.",
+    "empty_comments": "Nenhum comentário neste anúncio.",
+    "default_user": "Usuário",
+    "reply": "Responder",
+    "replying_to": "Resposta para {{name}}",
+    "placeholder_reply": "Escrever uma resposta...",
+    "placeholder_comment": "Escrever um comentário...",
+    "login_to_interact": "Entre para curtir ou comentar",
+    "a11y": {
+      "like": "Curtir o anúncio",
+      "view_likes": "Ver as curtidas",
+      "comments": "Comentários do anúncio",
+      "close_image": "Fechar imagem"
+    },
+    "errors": {
+      "load_incomplete": "Carregamento incompleto.",
+      "load_failed": "Não foi possível carregar.",
+      "like_failed": "Não foi possível atualizar a curtida.",
+      "send_failed": "Não foi possível enviar.",
+      "publish_failed": "Não foi possível publicar a mensagem.",
+      "delete_failed": "Não foi possível excluir."
+    }
+  },
+  "profile_card": {
+    "error_title": "Erro",
+    "new_badge": "Novo",
+    "online": "• Online",
+    "objective_label": "OBJETIVO",
+    "no_description": "Nenhuma descrição informada.",
+    "message_btn": "Mensagem",
+    "send_message_btn": "Enviar mensagem",
+    "full_profile": "Perfil completo",
+    "shrink": "Reduzir",
+    "stars_tab": "Estrelas ({{count}})",
+    "comments_tab": "Comentários ({{count}})",
+    "stars_summary": "{{sum}} estrelas recebidas · {{count}} avaliações (méd. {{avg}})",
+    "your_rating": "Sua avaliação",
+    "login_to_rate": "Entre para avaliar este perfil",
+    "remove_rating": "Remover minha avaliação",
+    "empty_stars": "Nenhuma avaliação no momento.",
+    "empty_comments": "Nenhum comentário. Seja o primeiro a comentar.",
+    "default_user": "Usuário",
+    "reply": "Responder",
+    "replying_to": "Resposta para {{name}}",
+    "placeholder_reply": "Escrever uma resposta...",
+    "placeholder_comment": "Escrever um comentário...",
+    "login_to_interact": "Entre para avaliar ou comentar",
+    "share_intro": "Confira o perfil de {{name}} para responder ao objetivo dele(a):",
+    "share_copied": "Mensagem copiada:\n{{message}}",
+    "report": {
+      "default_reason": "Denúncia de usuário",
+      "title": "Denúncia",
+      "confirm_title": "Confirmar denúncia",
+      "confirm_prefix": "Tem certeza de que deseja denunciar o perfil de ",
+      "confirm_suffix": "? A partir de 3 denúncias, este perfil será ocultado automaticamente.",
+      "cancel": "Cancelar",
+      "confirm_btn": "Sim, denunciar",
+      "success_default": "Perfil denunciado."
+    },
+    "a11y": {
+      "star_one": "{{count}} estrela",
+      "star_other": "{{count}} estrelas",
+      "share": "Compartilhar perfil",
+      "report": "Denunciar",
+      "view_stars": "Ver estrelas",
+      "comments": "Comentários",
+      "expand": "Ampliar perfil"
+    },
+    "errors": {
+      "report_failed": "Não foi possível denunciar.",
+      "report_error": "Não foi possível denunciar este perfil.",
+      "load_interactions": "Não foi possível carregar as interações.",
+      "set_star": "Não foi possível salvar a avaliação.",
+      "delete_star": "Não foi possível remover a avaliação.",
+      "send_reply": "Não foi possível enviar a resposta.",
+      "send_comment": "Não foi possível enviar o comentário.",
+      "publish_failed": "Não foi possível publicar a mensagem.",
+      "delete_failed": "Não foi possível excluir."
+    }
   }
 }
+
