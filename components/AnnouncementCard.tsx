@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+import { useTranslation } from 'react-i18next';
 import { AuthSession } from './AuthModal';
 import {
   InteractionUser,
@@ -130,6 +131,7 @@ export default function AnnouncementCard({
   onUpdate,
 }: AnnouncementCardProps) {
   const router = useRouter();
+  const { t } = useTranslation();
   const [zoomedImageUrl, setZoomedImageUrl] = useState<string | null>(null);
   const [isModalOpen, setAnnouncementTarget] = useState<boolean>(false);
   const [announcementTab, setAnnouncementTab] = useState<'comments' | 'likes'>('comments');
@@ -166,9 +168,9 @@ export default function AnnouncementCard({
       if (openAnnouncementIdRef.current !== id) return;
       if (likesRes.ok) setAnnouncementLikesList(likesRes.json.likes || []);
       if (commentsRes.ok) setAnnouncementCommentsList(commentsRes.json.comments || []);
-      if (!likesRes.ok || !commentsRes.ok) notifyError('Chargement incomplet.');
+      if (!likesRes.ok || !commentsRes.ok) notifyError(t('announcement.errors.load_incomplete'));
     } catch {
-      if (openAnnouncementIdRef.current === id) notifyError('Chargement impossible.');
+      if (openAnnouncementIdRef.current === id) notifyError(t('announcement.errors.load_failed'));
     } finally {
       if (openAnnouncementIdRef.current === id) setLoadingAnnouncementInteractions(false);
     }
@@ -188,7 +190,7 @@ export default function AnnouncementCard({
         { action: 'toggle_announcement_like', announcement_id: ann.id },
         session.access_token
       );
-      if (!ok) throw new Error(json.error || 'Impossible de modifier le like.');
+      if (!ok) throw new Error(json.error || t('announcement.errors.like_failed'));
       patchAnnouncement(ann.id, {
         liked_by_me: Boolean(json.liked_by_me),
         likes_count: Number(json.likes_count ?? ann.likes_count),
@@ -197,7 +199,7 @@ export default function AnnouncementCard({
         fetchAnnouncementInteractions(ann.id);
       }
     } catch (err: any) {
-      notifyError(err.message || 'Impossible de modifier le like.');
+      notifyError(err.message || t('announcement.errors.like_failed'));
     } finally {
       setLikingAnnouncementIds((prev) => ({ ...prev, [ann.id]: false }));
     }
@@ -234,7 +236,7 @@ export default function AnnouncementCard({
           : { action: 'add_announcement_comment', announcement_id: id, content },
         session.access_token
       );
-      if (!ok) throw new Error(json.error || 'Envoi impossible.');
+      if (!ok) throw new Error(json.error || t('announcement.errors.send_failed'));
 
       if (!parentId) bumpAnnouncementComments(id, 1);
       if (openAnnouncementIdRef.current !== id) return;
@@ -251,7 +253,7 @@ export default function AnnouncementCard({
       setAnnouncementReplyTarget(null);
       setAnnouncementCommentInput('');
     } catch (err: any) {
-      notifyError(err.message || 'Impossible de publier le message.');
+      notifyError(err.message || t('announcement.errors.publish_failed'));
     } finally {
       setSubmittingAnnouncementComment(false);
     }
@@ -265,12 +267,12 @@ export default function AnnouncementCard({
         { action: 'delete_announcement_comment', comment_id: commentId },
         session.access_token
       );
-      if (!ok) throw new Error(json.error || 'Suppression impossible.');
+      if (!ok) throw new Error(json.error || t('announcement.errors.delete_failed'));
       setAnnouncementCommentsList((prev) => prev.filter((c) => c.id !== commentId));
       bumpAnnouncementComments(id, -1);
       if (announcementReplyTarget?.id === commentId) setAnnouncementReplyTarget(null);
     } catch (err: any) {
-      notifyError(err.message || 'Suppression impossible.');
+      notifyError(err.message || t('announcement.errors.delete_failed'));
     }
   };
 
@@ -281,7 +283,7 @@ export default function AnnouncementCard({
         { action: 'delete_announcement_reply', reply_id: replyId },
         session.access_token
       );
-      if (!ok) throw new Error(json.error || 'Suppression impossible.');
+      if (!ok) throw new Error(json.error || t('announcement.errors.delete_failed'));
       setAnnouncementCommentsList((prev) =>
         prev.map((c) =>
           c.id === commentId
@@ -290,12 +292,12 @@ export default function AnnouncementCard({
         )
       );
     } catch (err: any) {
-      notifyError(err.message || 'Suppression impossible.');
+      notifyError(err.message || t('announcement.errors.delete_failed'));
     }
   };
 
-    const hasImages = Array.isArray(ann.image_urls) && ann.image_urls.length > 0;
-    const hasVideos = Array.isArray(ann.video_urls) && ann.video_urls.length > 0;
+  const hasImages = Array.isArray(ann.image_urls) && ann.image_urls.length > 0;
+  const hasVideos = Array.isArray(ann.video_urls) && ann.video_urls.length > 0;
 
   return (
     <>
@@ -303,7 +305,7 @@ export default function AnnouncementCard({
         <View style={styles.announcementHeader}>
           <View style={styles.announcementBadge}>
             <Ionicons name="megaphone" size={12} color="#FBBF24" />
-            <Text style={styles.announcementBadgeText}>Annonce</Text>
+            <Text style={styles.announcementBadgeText}>{t('announcement.badge')}</Text>
           </View>
           {ann.profile_full_name ? (
             <TouchableOpacity
@@ -356,7 +358,9 @@ export default function AnnouncementCard({
               >
                 <Ionicons name="play-circle" size={20} color="#F59E0B" />
                 <Text style={styles.announcementVideoText}>
-                  Voir la vidéo {ann.video_urls.length > 1 ? idx + 1 : ''}
+                  {ann.video_urls.length > 1
+                    ? t('announcement.watch_video_n', { index: idx + 1 })
+                    : t('announcement.watch_video')}
                 </Text>
               </TouchableOpacity>
             ))}
@@ -388,7 +392,7 @@ export default function AnnouncementCard({
                 styles.statPill,
                 ann.liked_by_me && { backgroundColor: 'rgba(239, 68, 68, 0.14)' },
               ]}
-              accessibilityLabel="Liker l'annonce"
+              accessibilityLabel={t('announcement.a11y.like')}
               onPress={() => handleToggleAnnouncementLike(ann)}
               disabled={Boolean(likingAnnouncementIds[ann.id])}
             >
@@ -404,15 +408,15 @@ export default function AnnouncementCard({
 
             <TouchableOpacity
               style={styles.statPill}
-              accessibilityLabel="Voir les likes"
+              accessibilityLabel={t('announcement.a11y.view_likes')}
               onPress={() => openAnnouncementModal(ann, 'likes')}
             >
-              <Text style={styles.statSubText}>Likes</Text>
+              <Text style={styles.statSubText}>{t('announcement.likes')}</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
               style={styles.statPill}
-              accessibilityLabel="Commentaires de l'annonce"
+              accessibilityLabel={t('announcement.a11y.comments')}
               onPress={() => openAnnouncementModal(ann, 'comments')}
             >
               <Ionicons name="chatbubble-outline" size={16} color="#94A3B8" />
@@ -433,7 +437,7 @@ export default function AnnouncementCard({
           <TouchableOpacity
             style={styles.zoomCloseBtn}
             onPress={() => setZoomedImageUrl(null)}
-            accessibilityLabel="Fermer l'image"
+            accessibilityLabel={t('announcement.a11y.close_image')}
           >
             <Ionicons name="close" size={26} color="#FFFFFF" />
           </TouchableOpacity>
@@ -461,7 +465,7 @@ export default function AnnouncementCard({
           <View style={[styles.modalCard, { maxHeight: '85%' }]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle} numberOfLines={1}>
-                {announcementTarget?.title || 'Annonce'}
+                {announcementTarget?.title || t('announcement.badge')}
               </Text>
               <TouchableOpacity onPress={() => setAnnouncementTarget(false)}>
                 <Ionicons name="close" size={24} color="#94A3B8" />
@@ -489,7 +493,9 @@ export default function AnnouncementCard({
                     announcementTarget.liked_by_me && { color: '#FCA5A5' },
                   ]}
                 >
-                  {announcementTarget.liked_by_me ? 'Retirer mon like' : 'Liker cette annonce'}
+                  {announcementTarget.liked_by_me
+                    ? t('announcement.unlike_this')
+                    : t('announcement.like_this')}
                 </Text>
               </TouchableOpacity>
             )}
@@ -505,7 +511,7 @@ export default function AnnouncementCard({
                     announcementTab === 'comments' && styles.tabBtnTextActive,
                   ]}
                 >
-                  Commentaires ({announcementTarget?.comments_count || 0})
+                  {t('announcement.comments_tab', { count: announcementTarget?.comments_count || 0 })}
                 </Text>
               </TouchableOpacity>
 
@@ -519,7 +525,7 @@ export default function AnnouncementCard({
                     announcementTab === 'likes' && styles.tabBtnTextActive,
                   ]}
                 >
-                  Likes ({announcementTarget?.likes_count || 0})
+                  {t('announcement.likes_tab', { count: announcementTarget?.likes_count || 0 })}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -531,10 +537,11 @@ export default function AnnouncementCard({
             ) : announcementTab === 'likes' ? (
               <ScrollView style={{ maxHeight: 380 }}>
                 {announcementLikesList.length === 0 ? (
-                  <Text style={styles.emptyInteractionText}>Aucun like pour le moment.</Text>
+                  <Text style={styles.emptyInteractionText}>{t('announcement.empty_likes')}</Text>
                 ) : (
                   announcementLikesList.map((row) => {
-                    const displayName = row.user?.full_name || row.full_name || 'Utilisateur';
+                    const displayName =
+                      row.user?.full_name || row.full_name || t('announcement.default_user');
                     return (
                       <View key={row.id} style={styles.interactionRow}>
                         <View style={styles.smallAvatar}>
@@ -564,13 +571,14 @@ export default function AnnouncementCard({
                 <ScrollView style={{ maxHeight: 320 }}>
                   {announcementCommentsList.length === 0 ? (
                     <Text style={styles.emptyInteractionText}>
-                      Aucun commentaire sur cette annonce.
+                      {t('announcement.empty_comments')}
                     </Text>
                   ) : (
                     announcementCommentsList.map((c) => {
                       const isVerifiedAuthor = Boolean(c.user?.is_verified);
                       const authorId = c.user?.id || c.author_id;
-                      const displayName = c.user?.full_name || c.full_name || 'Utilisateur';
+                      const displayName =
+                        c.user?.full_name || c.full_name || t('announcement.default_user');
                       const isOwnComment = Boolean(session?.user?.id && session.user.id === authorId);
                       return (
                         <View key={c.id} style={styles.commentItem}>
@@ -613,14 +621,15 @@ export default function AnnouncementCard({
                               style={styles.replyBtn}
                               onPress={() => setAnnouncementReplyTarget(c)}
                             >
-                              <Text style={styles.replyBtnText}>Répondre</Text>
+                              <Text style={styles.replyBtnText}>{t('announcement.reply')}</Text>
                             </TouchableOpacity>
                           )}
 
                           {(c.replies || []).map((r) => {
                             const replyVerified = Boolean(r.user?.is_verified);
                             const replyAuthorId = r.user?.id || r.author_id;
-                            const replyName = r.user?.full_name || r.full_name || 'Utilisateur';
+                            const replyName =
+                              r.user?.full_name || r.full_name || t('announcement.default_user');
                             const isOwnReply = Boolean(
                               session?.user?.id && session.user.id === replyAuthorId
                             );
@@ -672,10 +681,12 @@ export default function AnnouncementCard({
                     {announcementReplyTarget && (
                       <View style={styles.replyChip}>
                         <Text style={styles.replyChipText} numberOfLines={1}>
-                          Réponse à{' '}
-                          {announcementReplyTarget.user?.full_name ||
-                            announcementReplyTarget.full_name ||
-                            'Utilisateur'}
+                          {t('announcement.replying_to', {
+                            name:
+                              announcementReplyTarget.user?.full_name ||
+                              announcementReplyTarget.full_name ||
+                              t('announcement.default_user'),
+                          })}
                         </Text>
                         <TouchableOpacity onPress={() => setAnnouncementReplyTarget(null)}>
                           <Ionicons name="close-circle" size={18} color="#94A3B8" />
@@ -687,8 +698,8 @@ export default function AnnouncementCard({
                         style={styles.commentInput}
                         placeholder={
                           announcementReplyTarget
-                            ? 'Écrire une réponse...'
-                            : 'Écrire un commentaire...'
+                            ? t('announcement.placeholder_reply')
+                            : t('announcement.placeholder_comment')
                         }
                         placeholderTextColor="#64748B"
                         value={announcementCommentInput}
@@ -717,7 +728,7 @@ export default function AnnouncementCard({
                     }}
                   >
                     <Text style={styles.loginToCommentText}>
-                      Connectez-vous pour liker ou commenter
+                      {t('announcement.login_to_interact')}
                     </Text>
                   </TouchableOpacity>
                 )}
