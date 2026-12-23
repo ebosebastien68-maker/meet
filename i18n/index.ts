@@ -8,6 +8,10 @@ import fr from './locales/fr.json';
 import en from './locales/en.json';
 import es from './locales/es.json';
 import pt from './locales/pt.json';
+import fr2 from './locales/fr2.json';
+import en2 from './locales/en2.json';
+import es2 from './locales/es2.json';
+import pt2 from './locales/pt2.json';
 import slugfr from './locales/slugfr.json';
 import slugen from './locales/slugen.json';
 import sluges from './locales/sluges.json';
@@ -17,19 +21,19 @@ const FALLBACK_LANGUAGE = 'fr';
 
 const resources = {
   fr: {
-    translation: fr,
+    translation: { ...fr, ...fr2 },
     slug: slugfr,
   },
   en: {
-    translation: en,
+    translation: { ...en, ...en2 },
     slug: slugen,
   },
   es: {
-    translation: es,
+    translation: { ...es, ...es2 },
     slug: sluges,
   },
   pt: {
-    translation: pt,
+    translation: { ...pt, ...pt2 },
     slug: slugpt,
   },
 };
