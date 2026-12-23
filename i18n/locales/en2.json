@@ -28,6 +28,12 @@
     "serviceUnavailable": "Service temporarily unavailable.",
     "serviceUnavailableShort": "Service temporarily unavailable",
     "sessionExpired": "Session expired.",
+        "like_this": "Like",
+    "liked_this": "Liked",
+    "likes": "likes",
+    "comments_tab": "Comments",
+    "likes_tab": "Likes",
+    "login_to_interact": "Log in to interact"
     "uploadAuthError": "Unable to get upload authorization.",
     "uploadFailed": "Failed to upload file to storage.",
     "permissionRequired": "Permission required",
