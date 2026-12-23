@@ -165,10 +165,282 @@
     "footer": "Construamos relações baseadas no respeito, na confiança e na ajuda mútua."
   },
   "terms": {
-    "back": "‹ Voltar",
-    "title": "Regras, termos e privacidade do MEET",
-    "date": "Versão de 23 de dezembro de 2026",
-    "toc": "Sumário",
-    "contactHeading": "Contato e reclamações"
+    "back": "‹ Volver",
+    "title": "Reglas, condiciones y privacidad de MEET",
+    "date": "Versión del 23 de diciembre de 2026",
+    "toc": "Índice",
+    "contactHeading": "Contacto y reclamaciones",
+    "sections": [
+      {
+        "title": "1. Objeto y aceptación",
+        "paragraphs": [
+          "MEET, «Donde los objetivos se encuentran», conecta a personas en torno a tres objetivos: los negocios, el amor y la amistad.",
+          "Este documento reúne las condiciones de uso, las reglas de la comunidad y la política de privacidad. Se aplica tanto a visitantes como a miembros, en el sitio web, la aplicación instalada y cualquier servicio relacionado.",
+          "Al crear una cuenta y marcar la casilla de aceptación, reconoces haber leído, comprendido y aceptado estas reglas. Si rechazas alguna de ellas, no utilices MEET."
+        ]
+      },
+      {
+        "title": "2. Condiciones de registro",
+        "paragraphs": [
+          "• Tener al menos 18 años y capacidad legal para comprometerte.\n• No haber sido expulsado de MEET.\n• Proporcionar un nombre, un correo electrónico e información exacta, y mantenerla actualizada.\n• Utilizar una sola cuenta personal.\n• Confirmar tu dirección de correo electrónico.",
+          "Está prohibido crear una cuenta en nombre de otra persona, vender, prestar o ceder tu cuenta, o crear una nueva para eludir una sanción."
+        ]
+      },
+      {
+        "title": "3. Seguridad de tu cuenta",
+        "paragraphs": [
+          "Eres responsable de tu contraseña y de la actividad de tu cuenta. Elige una contraseña única y no la compartas con nadie.",
+          "Cierra sesión en dispositivos compartidos. Si sospechas un acceso no autorizado, cambia tu contraseña y avísanos de inmediato.",
+          "MEET nunca te pedirá tu contraseña ni un código de verificación por mensaje privado."
+        ]
+      },
+      {
+        "title": "4. Cuentas públicas y privadas",
+        "paragraphs": [
+          "La cuenta pública es visible para otros, incluidos visitantes no conectados. Puede mostrar tu nombre, foto, objetivo y descripción.",
+          "La cuenta privada no aparece en la lista de perfiles públicos. Sin embargo, las personas a las que contactas ven la información necesaria para el intercambio.",
+          "No publiques en tu perfil dirección personal, número de documento de identidad, ni información bancaria o de salud."
+        ]
+      },
+      {
+        "title": "5. Tus contenidos",
+        "paragraphs": [
+          "Sigues siendo propietario de tus textos, fotos y anuncios. Autorizas a MEET a alojarlos, reproducirlos y mostrarlos, gratuitamente y únicamente para operar el servicio.",
+          "Garantizas tener derecho a publicar este contenido y el consentimiento de las personas reconocibles en tus imágenes. Eres el único responsable de tus publicaciones.",
+          "MEET puede ocultar o retirar cualquier contenido contrario a estas reglas o a la ley."
+        ]
+      },
+      {
+        "title": "6. Respeto a las personas",
+        "paragraphs": [
+          "Toda persona tiene derecho al respeto, independientemente de su origen, país, religión, sexo, discapacidad o situación social.",
+          "• Nadie te debe una respuesta, una relación, dinero ni ayuda.\n• Una negativa o un silencio deben respetarse: no insistas.\n• Los insultos, humillaciones, amenazas, el chantaje y el acoso están prohibidos.\n• Los llamados al odio, la violencia o la discriminación están prohibidos.\n• Está prohibido publicar información privada o conversaciones de otros sin derecho."
+        ]
+      },
+      {
+        "title": "7. Contenidos y comportamientos prohibidos",
+        "paragraphs": [
+          "• Cualquier contenido que implique explotación o sexualización de un menor.\n• Prostitución, solicitud sexual remunerada, explotación sexual o trata de personas.\n• Desnudez, pornografía y difusión de imágenes íntimas sin consentimiento.\n• Terrorismo, apología de la violencia e incitación a autolesionarse.\n• Venta de drogas, armas, documentos falsos, órganos o bienes robados.\n• Falsificación e infracción de derechos de autor o marcas.\n• Información falsa destinada a engañar o dañar.\n• Cualquier actividad ilegal."
+        ]
+      },
+      {
+        "title": "8. Reglas para los negocios",
+        "paragraphs": [
+          "Presenta honestamente tu proyecto, tu rol, tus habilidades y lo que buscas.",
+          "• Sin esquemas piramidales, rendimientos garantizados ni inversiones engañosas.\n• Sin ofertas de empleo falsas ni pagos exigidos para obtener un puesto o un préstamo.\n• Sin prospección masiva ni spam.\n• Verifica la identidad, los documentos y la legalidad de un proyecto antes de comprometerte.",
+          "Los acuerdos entre miembros los obligan únicamente a ellos. MEET no es parte del contrato, ni garante, ni intermediario financiero."
+        ]
+      },
+      {
+        "title": "9. Reglas para el amor y la amistad",
+        "paragraphs": [
+          "Anuncia claramente tus intenciones y no mientas sobre tu edad, identidad o situación cuando eso engañe a la otra persona.",
+          "• El consentimiento es indispensable y puede retirarse en cualquier momento.\n• No envíes imágenes ni proposiciones sexuales no deseadas.\n• La manipulación sentimental para obtener dinero está estrictamente prohibida.\n• Los celos o una ruptura nunca justifican amenazas, vigilancia ni venganza."
+        ]
+      },
+      {
+        "title": "10. Mensajes y anuncios",
+        "paragraphs": [
+          "La mensajería es para intercambios personales y respetuosos. El spam, las cadenas, los enlaces maliciosos y los mensajes idénticos enviados en masa están prohibidos.",
+          "Los anuncios deben ser exactos, legales y no engañosos. Toda publicidad debe ser identificable como tal.",
+          "Los mensajes o contenidos reportados pueden ser revisados para tratar un abuso, dentro de los límites previstos por la ley."
+        ]
+      },
+      {
+        "title": "11. Uso de la API: prohibición estricta",
+        "paragraphs": [
+          "El uso de la API de MEET fuera de la plataforma está totalmente prohibido. Solo el sitio web y las aplicaciones oficiales de MEET pueden llamarla.",
+          "• Ninguna llamada directa mediante script, bot, software o aplicación de terceros.\n• Ninguna extracción automatizada de perfiles, fotos, anuncios o mensajes.\n• Ninguna copia, reventa o reutilización de los datos obtenidos.\n• Ninguna descompilación o análisis destinado a eludir la seguridad, salvo derecho legal.\n• Ningún uso del token de acceso de otra persona ni compartir el tuyo.\n• Ningún ataque, sobrecarga, búsqueda no autorizada de vulnerabilidades ni evasión de límites.",
+          "Cualquier violación puede implicar el bloqueo inmediato del acceso, la eliminación de la cuenta y acciones legales. Una vulnerabilidad descubierta por accidente debe reportarse sin ser explotada ni divulgada."
+        ]
+      },
+      {
+        "title": "12. Prevención de estafas",
+        "paragraphs": [
+          "• Desconfía de las urgencias, promesas demasiado buenas y peticiones de secreto.\n• No envíes dinero, tarjetas de regalo ni criptomonedas a alguien que conociste en línea.\n• No compartas ningún código recibido por SMS o correo electrónico.\n• Evita enlaces desconocidos.\n• Una insignia o un perfil convincente no sustituye tus verificaciones."
+        ]
+      },
+      {
+        "title": "13. Encuentros físicos",
+        "paragraphs": [
+          "Elige un lugar público, informa a un familiar o amigo, organiza tu propio transporte y mantén tu teléfono cargado. Vete en cuanto te sientas incómodo.",
+          "En caso de peligro inmediato, contacta primero a la policía o a los servicios de emergencia de tu país."
+        ]
+      },
+      {
+        "title": "14. Reportes",
+        "paragraphs": [
+          "Reporta cualquier abuso con las herramientas disponibles o mediante el enlace de contacto. Indica el perfil implicado, los hechos, la fecha y, si es posible, capturas de pantalla. Para contenido que involucre a un menor, no lo copies ni lo reenvíes: indica solo dónde se encuentra y avisa a las autoridades.",
+          "Los reportes intencionadamente falsos están prohibidos."
+        ]
+      },
+      {
+        "title": "15. Sanciones y recursos",
+        "paragraphs": [
+          "Según la gravedad y repetición: advertencia, retirada de contenido, limitación, suspensión o eliminación definitiva. Los casos graves pueden sancionarse sin previo aviso y comunicarse a las autoridades competentes.",
+          "Si crees que una decisión es un error, escríbenos explicando tu situación para que sea revisada."
+        ]
+      },
+      {
+        "title": "16. Datos que tratamos",
+        "paragraphs": [
+          "• Cuenta: nombre, correo electrónico, contraseña, idioma, tipo de cuenta.\n• Perfil: foto, objetivo, descripción.\n• Actividad: mensajes, anuncios e interacciones, perfiles vistos.\n• Técnica: token de sesión almacenado en tu dispositivo e información necesaria para el funcionamiento y la seguridad."
+        ]
+      },
+      {
+        "title": "17. Uso y compartición de datos",
+        "paragraphs": [
+          "Los datos sirven para crear tu cuenta, mostrar perfiles, permitir intercambios, evitar mostrarte los mismos perfiles, garantizar la seguridad, enviar correos de la cuenta y cumplir la ley.",
+          "Son accesibles para otros miembros según tus elecciones, para los proveedores técnicos que operan MEET y para las autoridades cuando la ley lo exige. No vendemos tus datos.",
+          "Los proveedores pueden estar ubicados fuera de tu país. Ninguna protección informática es absoluta."
+        ]
+      },
+      {
+        "title": "18. Conservación y derechos",
+        "paragraphs": [
+          "Los datos se conservan mientras la cuenta esté activa y luego se eliminan, salvo lo que deba conservarse por ley, seguridad o litigio.",
+          "Según la ley aplicable, puedes solicitar el acceso, rectificación, eliminación o limitación de tus datos, oponerte al tratamiento y acudir a la autoridad de protección de datos."
+        ]
+      },
+      {
+        "title": "19. Disponibilidad y responsabilidad",
+        "paragraphs": [
+          "MEET puede interrumpirse, modificarse o contener errores. No garantizamos un encuentro, un resultado comercial ni la identidad o intenciones de los miembros.",
+          "En la medida permitida por la ley, cada miembro responde por los daños causados por sus actos. Nada aquí suprime los derechos que la ley te otorga."
+        ]
+      },
+      {
+        "title": "20. Modificaciones",
+        "paragraphs": [
+          "Estas reglas pueden evolucionar. La fecha anterior se actualizará y los cambios importantes te serán notificados. Si los rechazas, deja de usar el servicio y solicita la eliminación de tu cuenta."
+        ]
+      },
+      {
+        "title": "21. Definiciones",
+        "paragraphs": [
+          "«MEET» o «nosotros»: la plataforma y su operador. «Miembro» o «tú»: toda persona titular de una cuenta. «Visitante»: quien consulta sin cuenta. «Contenido»: textos, fotos, anuncios y mensajes. «Anuncio»: publicación de un miembro para dar a conocer una oferta, búsqueda o proyecto. «Boost»: opción de pago que da temporalmente mayor visibilidad a un perfil."
+        ]
+      },
+      {
+        "title": "22. Ley aplicable",
+        "paragraphs": [
+          "MEET se opera desde Benín. Estas reglas se rigen por la ley beninesa, en particular la Ley n.º 2017-20 del Código Digital y sus modificaciones. El tratamiento de datos personales corresponde a su Libro V, bajo el control de la Autoridad de Protección de Datos Personales (APDP).",
+          "En caso de desacuerdo, escríbenos primero para buscar una solución amistosa. En su defecto, podrán intervenir los tribunales competentes de Benín, sin privar al consumidor de las protecciones obligatorias de su país.",
+          "Si usas MEET desde otro país, también debes cumplir las leyes allí aplicables."
+        ]
+      },
+      {
+        "title": "23. Servicios de pago",
+        "paragraphs": [
+          "El registro y las opciones de pago son independientes. Algunas funciones son de pago, incluidos los anuncios de pago y el boost de perfil. Antes de cualquier pago deben mostrarse el precio, la moneda, la duración y el contenido de la oferta. No debe cobrarse ningún pago sin tu acuerdo.",
+          "Realiza pagos únicamente por los medios oficialmente indicados en la plataforma. Un miembro que te pida pagar a su número personal para activar un servicio MEET probablemente intenta engañarte.",
+          "Conserva la referencia de tu transacción. Pueden añadirse comisiones de tu operador o banco.",
+          "Debes estar autorizado para usar el método de pago elegido. Cualquier fraude conlleva la suspensión del servicio y puede ser denunciado."
+        ]
+      },
+      {
+        "title": "24. Boost de perfil",
+        "paragraphs": [
+          "El boost aumenta la visibilidad de un perfil durante la duración anunciada. No garantiza un número de visitas, respuestas, encuentros ni contratos.",
+          "No verifica tu identidad ni te autoriza a infringir las reglas. Es personal y no puede revenderse ni transferirse."
+        ]
+      },
+      {
+        "title": "25. Anuncios de miembros",
+        "paragraphs": [
+          "Todo miembro puede publicar anuncios respetando las condiciones mostradas. Un anuncio de pago sigue sujeto a las mismas reglas que uno gratuito: el pago no compra tolerancia.",
+          "• Describe con precisión la oferta o búsqueda, con su precio y condiciones reales.\n• Usa imágenes sobre las que tengas derechos.\n• No anuncies bienes o servicios que no puedas proporcionar.\n• No multipliques anuncios idénticos.\n• Cumple las autorizaciones exigidas para tu actividad.",
+          "El autor responde únicamente por su anuncio. Su publicación no significa que MEET lo recomiende o lo haya verificado. Las transacciones entre miembros se realizan bajo su propio riesgo y responsabilidad."
+        ]
+      },
+      {
+        "title": "26. Reembolsos y disputas de pago",
+        "paragraphs": [
+          "Si un servicio pagado no fue activado, se cobró dos veces o no se prestó por causa de MEET, contáctanos con la referencia, fecha y monto. Tras verificarlo, se restablece el servicio o se reembolsa la suma.",
+          "Un servicio correctamente prestado, o retirado por violación de las reglas, no da automáticamente derecho a reembolso. Los derechos legales de desistimiento y reembolso siguen siendo aplicables."
+        ]
+      },
+      {
+        "title": "27. Ejemplos de estafas para reconocer",
+        "paragraphs": [
+          "• Amor: tras mensajes afectuosos, la persona alega una enfermedad, un viaje o un paquete retenido y pide dinero.\n• Negocios: una inversión promete duplicar tu dinero rápido y sin riesgo.\n• Empleo: se exigen gastos de trámite antes de una contratación.\n• Amistad: un nuevo amigo pide un préstamo urgente o tu código de confirmación.\n• Falso soporte: alguien se hace pasar por MEET y pide tu contraseña.\n• Falso pago: una captura afirma que se te envió dinero; verifica siempre tu saldo real.",
+          "Si enviaste dinero, contacta de inmediato a tu operador o banco, conserva las pruebas, presenta una denuncia y reporta el perfil."
+        ]
+      },
+      {
+        "title": "28. Chantaje e imágenes íntimas",
+        "paragraphs": [
+          "Amenazar con difundir una imagen, video o conversación íntima está prohibido. Si te ocurre, no pagues, no envíes nada más, conserva los mensajes de amenaza y el perfil, bloquea a la persona si es posible y pide ayuda a un allegado, a las autoridades y a nosotros.",
+          "No eres responsable del chantaje del que eres víctima."
+        ]
+      },
+      {
+        "title": "29. Tramitación de un reporte",
+        "paragraphs": [
+          "• Transmites los hechos y elementos útiles.\n• Revisamos el contenido, el contexto y los antecedentes conocidos.\n• Podemos pedir aclaraciones.\n• Puede adoptarse una medida proporcional, de inmediato en caso de riesgo grave.\n• La persona sancionada puede solicitar una revisión aportando sus explicaciones.",
+          "Cierta información sobre otras personas no puede serte comunicada. MEET no es un servicio de emergencia y no garantiza respuesta inmediata."
+        ]
+      },
+      {
+        "title": "30. Fotos y privacidad ajena",
+        "paragraphs": [
+          "Publica una foto reciente y no engañosa. No uses la foto de una celebridad o un desconocido para suplantarlo. La foto de un menor no debe usarse para presentar tu perfil.",
+          "No guardes ni compartas mensajes, fotos o datos de contacto de un miembro sin derecho. Transmitirlos a las autoridades o a nosotros para reportar un abuso sigue siendo posible, sujeto a las normas de protección de menores."
+        ]
+      },
+      {
+        "title": "31. Propiedad de MEET",
+        "paragraphs": [
+          "El nombre, logotipo, presentación y software de MEET están protegidos. No puedes copiarlos, imitarlos ni explotarlos sin autorización escrita. Crear un sitio o app que se haga pasar por MEET está prohibido."
+        ]
+      },
+      {
+        "title": "32. Preguntas frecuentes",
+        "paragraphs": [
+          "¿MEET garantiza que los perfiles sean sinceros? No. Mantén la prudencia.",
+          "¿Puedo usar MEET para mi empresa? Sí, con anuncios honestos y sin prospección abusiva.",
+          "¿Un boost garantiza resultados? No, solo aumenta la visibilidad.",
+          "¿Puedo extraer perfiles con un programa? No, está estrictamente prohibido.",
+          "¿Cómo solicito la eliminación de mis datos? Mediante el enlace de contacto, desde una dirección que permita verificar tu identidad.",
+          "¿Qué hago si soy menor de edad? No utilices MEET. Toda cuenta perteneciente a un menor será eliminada."
+        ]
+      },
+      {
+        "title": "33. Ejemplos en negocios",
+        "paragraphs": [
+          "Permitido: «Busco un socio para una tienda; este es mi rol, el presupuesto previsto y los riesgos.» Prohibido: «Envía tu dinero hoy, la ganancia está garantizada.»",
+          "Permitido: ofrecer un curso indicando contenido, precio y formador. Prohibido: inventar un título, socio o testimonios.",
+          "Antes de firmar o pagar, pide un documento escrito, verifica la existencia del negocio, reúnete en un lugar seguro y pide consejo profesional. Nunca entregues un documento de identidad sin saber por qué ni cómo se usará."
+        ]
+      },
+      {
+        "title": "34. Ejemplos en amor y amistad",
+        "paragraphs": [
+          "Permitido: «Busco una relación seria y deseo tomarme el tiempo para conocernos.» Prohibido: ocultar una intención comercial detrás de una declaración de amor.",
+          "Si una persona dice no, deja de responder o pide que pares, detente. No la contactes con otra cuenta, no busques a sus familiares ni vayas a su casa.",
+          "Un regalo, invitación o ayuda no da derecho a nada a cambio: ni relación, ni encuentro, ni foto, ni favor."
+        ]
+      },
+      {
+        "title": "35. Personas en dificultad y solidaridad",
+        "paragraphs": [
+          "MEET fomenta el consejo, el intercambio de habilidades y el apoyo. Aprovecharse de la pobreza, enfermedad, discapacidad, soledad o duelo de alguien está estrictamente prohibido.",
+          "Ninguna ayuda debe intercambiarse por favores sexuales, silencio o trabajo forzado. Las colectas engañosas están prohibidas. Antes de donar, verifica la situación y el uso anunciado de los fondos. MEET no garantiza las solicitudes de ayuda publicadas por miembros."
+        ]
+      },
+      {
+        "title": "36. En caso de cuenta hackeada",
+        "paragraphs": [
+          "Cambia inmediatamente tu contraseña y la de tu correo electrónico. Avisa a tus contactos que no respondan a solicitudes sospechosas. Escríbenos indicando la fecha en que perdiste el acceso y las acciones que no reconoces.",
+          "Podemos pedir pruebas de que la cuenta te pertenece y bloquearla durante esa verificación. Nunca envíes tu contraseña."
+        ]
+      },
+      {
+        "title": "37. Fin del uso",
+        "paragraphs": [
+          "Puedes dejar de usar MEET en cualquier momento y solicitar la eliminación de tu cuenta mediante el enlace de contacto. Los mensajes ya recibidos por otros miembros pueden seguir visibles para ellos.",
+          "La eliminación no borra obligaciones nacidas antes, como pagos pendientes o responsabilidad por abusos. Si alguna parte de estas reglas se considera inaplicable, el resto sigue vigente."
+        ]
+      }
+    ]
   }
-}
