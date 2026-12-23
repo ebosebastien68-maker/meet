@@ -219,7 +219,102 @@
       "send_comment": "Não foi possível enviar o comentário.",
       "publish_failed": "Não foi possível publicar a mensagem.",
       "delete_failed": "Não foi possível excluir."
+    },
+    // locales/pt.json (section à ajouter)
+{
+  "profile": {
+    "header_title": "Meu perfil",
+    "back": "Voltar",
+    "error_title": "Erro",
+    "default_user": "Usuário",
+    "change_photo": "Alterar foto",
+    "uploading": "Enviando...",
+    "objective_label": "Objetivo",
+    "no_description": "Nenhuma descrição informada.",
+    "stars_label": "estrelas ({{count}} avaliações)",
+    "comments_label": "comentários",
+    "views_label": "visualizações",
+    "view_public_page": "Ver minha página pública",
+    "share_link": "Compartilhar meu link",
+    "share_intro": "Confira meu perfil no MEET para responder ao meu objetivo:",
+    "share_copied": "Mensagem copiada. Você pode colá-la para compartilhar.",
+    "private_notice": "Sua conta é privada: ela não aparece na lista de perfis. Mude para pública para ser descoberto(a) e receber estrelas e comentários.",
+    "quick_nav": {
+      "boost": "Impulsionar meu perfil",
+      "verify": "Verificar meu perfil",
+      "info": "Saiba Mais"
+    },
+    "edit_title": "Editar meu perfil",
+    "language_label": "Idioma",
+    "visibility_label": "Visibilidade da conta",
+    "visibility_public": "Pública (exibida)",
+    "visibility_private": "Privada (oculta)",
+    "full_name_label": "Nome completo",
+    "full_name_placeholder": "Seu nome completo",
+    "category_label": "Categoria de objetivo",
+    "categories": {
+      "business": "Negócios",
+      "love": "Amor",
+      "friendship": "Amizade"
+    },
+    "your_objective_label": "Seu objetivo",
+    "objective_placeholder": "Descreva claramente a relação que você procura...",
+    "min_chars_hint": "{{count}}/10 caracteres mínimo",
+    "save_btn": "Salvar alterações",
+    "my_announcements": "Meus anúncios ({{count}})",
+    "create_announcement": "Criar um anúncio",
+    "empty_announcements": "Nenhum anúncio publicado no momento.",
+    "videos_attached": "🎬 {{count}} vídeo(s) anexado(s)",
+    "likes": "Curtidas",
+    "like": "Curtir",
+    "unlike": "Remover minha curtida",
+    "announcement_default_title": "Anúncio",
+    "comments_tab": "Comentários ({{count}})",
+    "likes_tab": "Curtidas ({{count}})",
+    "empty_likes": "Nenhuma curtida no momento.",
+    "empty_announcement_comments": "Nenhum comentário neste anúncio.",
+    "stars_received_title": "Estrelas recebidas ({{sum}}) · {{count}} avaliações",
+    "empty_stars": "Nenhuma avaliação recebida no momento.",
+    "comments_received_title": "Comentários ({{count}})",
+    "empty_comments": "Nenhum comentário no momento.",
+    "you_badge": "Você",
+    "reply": "Responder",
+    "replying_to": "Resposta para {{name}}",
+    "placeholder_reply": "Escrever uma resposta...",
+    "placeholder_comment": "Escrever um comentário...",
+    "a11y": {
+      "like_announcement": "Curtir o anúncio",
+      "view_likes": "Ver as curtidas",
+      "announcement_comments": "Comentários do anúncio"
+    },
+    "messages": {
+      "avatar_updated": "Foto de perfil atualizada.",
+      "profile_saved": "Perfil salvo com sucesso.",
+      "language_saved": "Idioma salvo."
+    },
+    "errors": {
+      "session_expired": "Sessão expirada.",
+      "upload_url_failed": "Não foi possível obter autorização de envio.",
+      "upload_storage_failed": "Falha ao enviar o arquivo para o armazenamento.",
+      "permission_title": "Permissão necessária",
+      "permission_photos": "Permita o acesso às suas fotos para alterar seu avatar.",
+      "avatar_confirm_failed": "Erro ao salvar a foto.",
+      "upload_failed": "Erro durante o envio.",
+      "update_profile_failed": "Não foi possível atualizar o perfil.",
+      "update_error": "Erro de atualização.",
+      "save_language_failed": "Não foi possível salvar o idioma.",
+      "load_stars_failed": "Não foi possível carregar as estrelas.",
+      "load_comments_failed": "Não foi possível carregar os comentários.",
+      "load_activity_error": "Erro ao carregar a atividade.",
+      "load_incomplete": "Carregamento incompleto.",
+      "load_failed": "Não foi possível carregar.",
+      "like_failed": "Não foi possível atualizar a curtida.",
+      "send_failed": "Não foi possível enviar.",
+      "publish_failed": "Não foi possível publicar a mensagem.",
+      "delete_failed": "Não foi possível excluir.",
+      "send_reply_failed": "Não foi possível enviar a resposta."
     }
   }
 }
+
 
