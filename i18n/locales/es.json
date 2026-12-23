@@ -1,135 +1,133 @@
+// locales/es.json
 {
-  "common": {
-    "user": "Usuario",
-    "cancel": "Cancelar",
-    "retry": "Reintentar",
-    "refresh": "Actualizar",
-    "error": "Error",
-    "info": "Información",
-    "close": "Cerrar",
-    "loading": "Cargando...",
-    "email_sent": "Correo enviado"
-  },
-  "categories": {
-    "all": "Todos",
-    "business": "Negocios",
-    "love": "Amor",
-    "friendship": "Amistad"
-  },
-  "home": {
-    "brand_title": "MEET",
-    "brand_subtitle": "Negocios • Amor • Amistad",
-    "search_placeholder": "Buscar por nombre completo...",
-    "loading_profiles": "Cargando perfiles públicos...",
-    "fetch_error": "Error al cargar los perfiles.",
-    "server_unreachable": "No se puede contactar con el servidor.",
-    "no_search_results": "Ningún perfil coincide con tu búsqueda.",
-    "all_seen_title": "¡Ya lo has visto todo!",
-    "all_seen_desc_all": "Has visto todos los perfiles disponibles. Pronto llegarán nuevos perfiles.",
-    "all_seen_desc_cat": "Has visto todos los perfiles de esta categoría. Prueba otra categoría o vuelve más tarde.",
-    "no_public_profiles": "Ninguna cuenta pública coincide con este filtro.",
-    "end_of_list_title": "Has recorrido todos los perfiles",
-    "end_of_list_desc": "No hay más para descubrir por el momento. ¡Vuelve pronto!",
-    "new_badge": "Nuevo",
-    "online": "En línea",
-    "objective_label": "Objetivo",
-    "objective_empty": "Sin descripción.",
-    "message": "Mensaje",
-    "send_message": "Enviar un mensaje",
-    "cannot_message_self": "No puedes iniciar una conversación contigo mismo.",
-    "share_intro": "Descubre el perfil de {{name}} para responder a su objetivo:",
-    "message_copied": "Mensaje copiado:",
-    "logout_title": "Cerrar sesión",
-    "logout_confirm": "¿Quieres cerrar sesión en tu cuenta?",
-    "login": "Iniciar sesión",
-    "register": "Registrarse",
-    "full_profile": "Perfil completo",
-    "shrink": "Reducir",
-    "reviews_count": "{{count}} reseñas",
-    "comments_count": "{{count}} comentarios"
-  },
-  "a11y": {
-    "star_count": "{{count}} estrella",
-    "star_count_plural": "{{count}} estrellas",
-    "share_profile": "Compartir perfil",
-    "report": "Reportar",
-    "view_ratings": "Ver calificaciones",
-    "comments": "Comentarios",
-    "expand_profile": "Ampliar perfil",
-    "friends_messages": "Amigos y mensajes",
-    "notifications": "Notificaciones",
-    "my_profile": "Mi perfil",
-    "logout": "Cerrar sesión",
-    "clear_search": "Borrar búsqueda"
-  },
-  "report": {
-    "title": "Reporte",
-    "confirm_title": "Confirmar reporte",
-    "confirm_text": "¿Estás seguro de que quieres reportar el perfil de {{name}}? A partir de 3 reportes, este perfil se ocultará automáticamente.",
-    "confirm_btn": "Sí, reportar",
-    "default_reason": "Reporte de usuario",
-    "reported": "Perfil reportado.",
-    "impossible": "No se pudo reportar.",
-    "error": "No se puede reportar este perfil."
-  },
-  "interactions": {
-    "comments_tab": "Comentarios ({{count}})",
-    "stars_tab": "Estrellas ({{count}})",
-    "reviews": "{{count}} reseñas",
-    "your_rating": "Tu calificación",
-    "login_to_rate": "Inicia sesión para calificar este perfil",
-    "remove_rating": "Quitar mi calificación",
-    "no_ratings": "Sin calificaciones por ahora.",
-    "no_comments": "Sin comentarios. Sé el primero en comentar.",
-    "reply": "Responder",
-    "replying_to": "Respuesta a {{name}}",
-    "reply_placeholder": "Escribe una respuesta...",
-    "comment_placeholder": "Escribe un comentario...",
-    "login_to_comment": "Inicia sesión para calificar o comentar",
-    "star_save_error": "No se pudo guardar la calificación.",
-    "star_delete_error": "No se pudo quitar la calificación.",
-    "reply_error": "No se pudo enviar la respuesta.",
-    "comment_error": "No se pudo enviar el comentario.",
-    "post_error": "No se pudo publicar el mensaje."
+  "install": {
+    "title": "Instala MEET",
+    "description": "Añade MEET a tu pantalla de inicio para encontrarla fácilmente.",
+    "help_ios": "En Safari, toca Compartir y luego «Añadir a pantalla de inicio».",
+    "help_other": "Abre el menú ⋮ del navegador y luego «Instalar aplicación» o «Añadir a pantalla de inicio».",
+    "button": "Instalar",
+    "later": "Más tarde"
   },
   "auth": {
-    "register_title": "Crear una cuenta",
-    "message_to_title": "Escribir a {{name}}",
-    "confirm_email_title": "Confirma tu correo",
-    "login_title": "Iniciar sesión",
-    "forgot_title": "Contraseña olvidada",
-    "forgot_sent_title": "Correo enviado",
-    "account_type": "Tipo de cuenta",
-    "account_public": "Cuenta Pública (Visible)",
-    "account_private": "Cuenta Privada",
-    "full_name": "Nombre completo",
-    "full_name_placeholder": "Ej: Sébastien Ebo",
-    "email": "Correo electrónico",
-    "email_placeholder": "ejemplo@email.com",
-    "password": "Contraseña",
-    "password_placeholder": "Mínimo 6 caracteres",
-    "password_login_placeholder": "Tu contraseña",
-    "your_objective": "Tu objetivo",
-    "objective_desc": "Descripción de tu objetivo",
-    "objective_placeholder": "Describe claramente la relación que buscas...",
-    "register_btn": "Registrarse",
-    "login_btn": "Iniciar sesión",
-    "already_registered": "¿Ya tienes cuenta? Iniciar sesión",
-    "no_account": "¿Aún no tienes cuenta? Registrarse",
-    "forgot_link": "¿Olvidaste tu contraseña?",
-    "check_inbox": "Revisa tu bandeja de entrada",
-    "confirm_sent_desc": "Se ha enviado un correo de confirmación a {{email}}. Abre el enlace del correo para activar tu cuenta e inicia sesión.",
-    "go_to_login": "Ir a iniciar sesión",
-    "resend_confirmation": "Reenviar correo de confirmación",
-    "resend_success": "Se acaba de enviar un nuevo correo de confirmación.",
-    "resend_error": "No se pudo reenviar el correo.",
-    "forgot_desc": "Introduce tu correo electrónico para recibir un enlace de restablecimiento de contraseña.",
-    "send_email_btn": "Enviar correo",
-    "back_to_login": "Volver a iniciar sesión",
-    "reset_link_sent": "Enlace de restablecimiento enviado",
-    "reset_sent_desc": "Revisa tu correo ({{email}}) y haz clic en el enlace para definir tu nueva contraseña.",
-    "register_error": "Error en el registro.",
-    "login_error": "Credenciales incorrectas.",
-    "forgot_error": "Error en la solicitud."
+    "categories": {
+      "business": "Negocios",
+      "love": "Amor",
+      "friendship": "Amistad"
+    },
+    "errors": {
+      "accept_terms": "Por favor, lee y acepta los términos de uso.",
+      "register_failed": "Error al registrarse.",
+      "resend_failed": "No se pudo reenviar el correo.",
+      "login_failed": "Credenciales incorrectas.",
+      "forgot_failed": "Error al procesar la solicitud."
+    },
+    "alerts": {
+      "email_sent_title": "Correo enviado",
+      "email_sent_body": "Se acaba de enviar un nuevo correo de confirmación."
+    },
+    "titles": {
+      "write_to": "Escribir a {{name}}",
+      "create_account": "Crear una cuenta",
+      "confirm_email": "Confirma tu correo",
+      "login": "Iniciar sesión",
+      "forgot_password": "Contraseña olvidada",
+      "email_sent": "Correo enviado"
+    },
+    "labels": {
+      "email": "Correo electrónico",
+      "account_type": "Tipo de cuenta",
+      "public_account": "Cuenta Pública (Visible)",
+      "private_account": "Cuenta Privada",
+      "full_name": "Nombre completo",
+      "password": "Contraseña",
+      "objective": "Tu objetivo",
+      "objective_description": "Descripción de tu objetivo"
+    },
+    "placeholders": {
+      "email": "ejemplo@email.com",
+      "full_name": "Ej: Sébastien Ebo",
+      "password_register": "Mínimo 6 caracteres",
+      "password_login": "Tu contraseña",
+      "objective_description": "Describe claramente la relación que buscas..."
+    },
+    "terms": {
+      "a11y_label": "Aceptar los términos",
+      "prefix": "He leído y acepto los ",
+      "link": "términos de uso, las normas y la política de privacidad",
+      "suffix": "."
+    },
+    "buttons": {
+      "register": "Registrarse",
+      "login": "Iniciar sesión",
+      "send_email": "Enviar correo",
+      "go_to_login": "Ir a iniciar sesión",
+      "back_to_login": "Volver a iniciar sesión"
+    },
+    "links": {
+      "already_registered": "¿Ya tienes cuenta? Iniciar sesión",
+      "no_account": "¿Aún no tienes cuenta? Registrarse",
+      "forgot_password": "¿Olvidaste tu contraseña?",
+      "resend_confirmation": "Reenviar correo de confirmación"
+    },
+    "confirm_sent": {
+      "title": "Revisa tu bandeja de entrada",
+      "body_prefix": "Se ha enviado un correo de confirmación a ",
+      "body_suffix": ". Abre el enlace del correo para activar tu cuenta y luego inicia sesión."
+    },
+    "forgot": {
+      "helper": "Introduce tu correo electrónico para recibir un enlace de restablecimiento de contraseña."
+    },
+    "forgot_sent": {
+      "title": "Enlace de restablecimiento enviado",
+      "body_prefix": "Consulta tu bandeja de entrada (",
+      "body_suffix": ") y haz clic en el enlace recibido para establecer tu nueva contraseña."
+    }
+  },
+  "feed": {
+    "brand_subtitle": "Negocios • Amor • Amistad",
+    "a11y": {
+      "friends_messages": "Amigos y mensajes",
+      "notifications": "Notificaciones",
+      "my_profile": "Mi perfil",
+      "logout": "Cerrar sesión",
+      "clear_search": "Borrar búsqueda",
+      "change_language": "Cambiar idioma"
+    },
+    "buttons": {
+      "login": "Entrar",
+      "register": "Registro",
+      "retry": "Reintentar",
+      "refresh": "Actualizar",
+      "all": "Todos"
+    },
+    "search_placeholder": "Buscar por nombre completo...",
+    "loading_profiles": "Cargando perfiles públicos...",
+    "errors": {
+      "load_profiles": "Error al cargar los perfiles.",
+      "server_unreachable": "No se pudo contactar con el servidor."
+    },
+    "logout_confirm": {
+      "title": "Cerrar sesión",
+      "body": "¿Deseas cerrar sesión en tu cuenta?",
+      "cancel": "Cancelar",
+      "confirm": "Cerrar sesión"
+    },
+    "self_chat": {
+      "title": "Información",
+      "body": "No puedes iniciar una conversación contigo mismo."
+    },
+    "empty": {
+      "no_search_results": "Ningún perfil coincide con tu búsqueda.",
+      "all_seen_title": "¡Has visto todos los perfiles!",
+      "all_seen_all": "Pronto llegarán nuevos perfiles. Mientras tanto, descubre los anuncios de abajo.",
+      "all_seen_category": "Prueba otra categoría o consulta los anuncios de abajo.",
+      "no_public_profiles": "Ninguna cuenta pública coincide con este filtro."
+    },
+    "announcements_count": "Anuncios ({{count}})",
+    "end_of_list": {
+      "title": "Has recorrido todo el feed",
+      "body": "No hay más perfiles ni anuncios por el momento. ¡Vuelve pronto!"
+    },
+    "language_modal_title": "Elegir idioma"
   }
 }
