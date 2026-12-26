@@ -1,9 +1,9 @@
 {
   "install": {
     "title": "Install MEET",
-    "description": "Add MEET to your home screen for easy access.",
-    "help_ios": "In Safari, tap Share, then \"Add to Home Screen\".",
-    "help_other": "Open the browser ⋮ menu, then \"Install app\" or \"Add to Home Screen\".",
+    "description": "Add MEET to your home screen for quick access.",
+    "help_ios": "In Safari, tap Share, then “Add to Home Screen”.",
+    "help_other": "Open the browser menu ⋮, then tap “Install app” or “Add to Home screen”.",
     "button": "Install",
     "later": "Later"
   },
@@ -16,70 +16,86 @@
     "errors": {
       "accept_terms": "Please read and accept the terms of use.",
       "register_failed": "Registration failed.",
-      "resend_failed": "Unable to resend the email.",
-      "login_failed": "Invalid credentials.",
-      "forgot_failed": "Error while processing the request."
+      "resend_failed": "Unable to resend the code.",
+      "login_failed": "Incorrect credentials.",
+      "forgot_failed": "Error processing your request.",
+      "verify_failed": "Invalid or expired code.",
+      "reset_failed": "Unable to reset password.",
+      "invalid_otp": "Please enter a valid verification code (at least 6 digits).",
+      "password_too_short": "The new password must be at least 6 characters long.",
+      "passwords_mismatch": "Passwords do not match."
     },
     "alerts": {
-      "email_sent_title": "Email sent",
-      "email_sent_body": "A new confirmation email has just been sent."
+      "code_sent_title": "Code sent",
+      "code_sent_body": "A new verification code has just been sent to your email address.",
+      "email_verified_body": "Email address confirmed! You can now log in.",
+      "password_reset_body": "Your password has been successfully reset. You can now log in."
     },
     "titles": {
-      "write_to": "Message {{name}}",
+      "write_to": "Write to {{name}}",
       "create_account": "Create an account",
       "confirm_email": "Confirm your email",
-      "login": "Sign in",
+      "login": "Log in",
       "forgot_password": "Forgot password",
-      "email_sent": "Email sent"
+      "reset_password": "New password"
     },
     "labels": {
-      "email": "Email Address",
+      "email": "Email address",
       "account_type": "Account type",
-      "public_account": "Public Account (Visible)",
-      "private_account": "Private Account",
+      "public_account": "Public account (Visible)",
+      "private_account": "Private account",
       "full_name": "Full name",
       "password": "Password",
+      "new_password": "New password",
+      "confirm_password": "Confirm password",
+      "otp_code": "Verification code",
       "objective": "Your goal",
-      "objective_description": "Describe your goal"
+      "objective_description": "Description of your goal"
     },
     "placeholders": {
       "email": "example@email.com",
-      "full_name": "E.g. Sébastien Ebo",
+      "full_name": "e.g. Sébastien Ebo",
       "password_register": "Minimum 6 characters",
       "password_login": "Your password",
-      "objective_description": "Clearly describe the relationship you are looking for..."
+      "confirm_password": "Repeat the password",
+      "otp_code": "000000",
+      "objective_description": "Clearly describe the connection you are looking for..."
     },
     "terms": {
       "a11y_label": "Accept terms",
-      "prefix": "I have read and agree to the ",
+      "prefix": "I have read and accept the ",
       "link": "terms of use, rules, and privacy policy",
       "suffix": "."
     },
     "buttons": {
       "register": "Sign up",
-      "login": "Sign in",
-      "send_email": "Send email",
-      "go_to_login": "Go to sign in",
-      "back_to_login": "Back to sign in"
+      "login": "Log in",
+      "send_code": "Send code",
+      "verify_code": "Verify code",
+      "reset_password": "Reset password",
+      "go_to_login": "Go to log in",
+      "back_to_login": "Back to log in"
     },
     "links": {
-      "already_registered": "Already have an account? Sign in",
+      "already_registered": "Already registered? Log in",
       "no_account": "Don't have an account yet? Sign up",
       "forgot_password": "Forgot password?",
-      "resend_confirmation": "Resend confirmation email"
+      "resend_code": "Resend code",
+      "resend_code_wait": "Resend code ({{seconds}}s)",
+      "change_email": "Change email address"
     },
     "confirm_sent": {
-      "title": "Check your inbox",
-      "body_prefix": "A confirmation email has been sent to ",
-      "body_suffix": ". Open the link in the email to activate your account, then sign in."
+      "title": "Enter your code",
+      "body_prefix": "A verification code has been sent to ",
+      "body_suffix": ". Enter it below to activate your account."
     },
     "forgot": {
-      "helper": "Enter your email address to receive a password reset link."
+      "helper": "Enter your email address to receive a password reset code."
     },
     "forgot_sent": {
-      "title": "Reset link sent",
-      "body_prefix": "Check your inbox (",
-      "body_suffix": ") and click the link you received to set your new password."
+      "title": "Code sent",
+      "body_prefix": "Enter the code sent to ",
+      "body_suffix": " and choose your new password."
     }
   },
   "feed": {
@@ -93,7 +109,7 @@
       "change_language": "Change language"
     },
     "buttons": {
-      "login": "Sign in",
+      "login": "Log in",
       "register": "Sign up",
       "retry": "Retry",
       "refresh": "Refresh",
@@ -119,13 +135,13 @@
       "no_search_results": "No profiles match your search.",
       "all_seen_title": "You've seen all profiles!",
       "all_seen_all": "New profiles are coming soon. In the meantime, check out the announcements below.",
-      "all_seen_category": "Try another category or browse the announcements below.",
-      "no_public_profiles": "No public account matches this filter."
+      "all_seen_category": "Try another category or check out the announcements below.",
+      "no_public_profiles": "No public accounts match this filter."
     },
     "announcements_count": "Announcements ({{count}})",
     "end_of_list": {
       "title": "You've reached the end of the feed",
-      "body": "There are no more profiles or announcements for now. Check back soon!"
+      "body": "There are no more profiles or announcements right now. Check back soon!"
     },
     "language_modal_title": "Choose language"
   },
@@ -145,7 +161,7 @@
     "replying_to": "Replying to {{name}}",
     "placeholder_reply": "Write a reply...",
     "placeholder_comment": "Write a comment...",
-    "login_to_interact": "Sign in to like or comment",
+    "login_to_interact": "Log in to like or comment",
     "a11y": {
       "like": "Like announcement",
       "view_likes": "View likes",
@@ -153,11 +169,11 @@
       "close_image": "Close image"
     },
     "errors": {
-      "load_incomplete": "Incomplete load.",
+      "load_incomplete": "Incomplete loading.",
       "load_failed": "Unable to load.",
       "like_failed": "Unable to update like.",
       "send_failed": "Unable to send.",
-      "publish_failed": "Unable to publish the message.",
+      "publish_failed": "Unable to post message.",
       "delete_failed": "Unable to delete."
     }
   },
@@ -170,12 +186,12 @@
     "message_btn": "Message",
     "send_message_btn": "Send a message",
     "full_profile": "Full profile",
-    "shrink": "Shrink",
+    "shrink": "Collapse",
     "stars_tab": "Stars ({{count}})",
     "comments_tab": "Comments ({{count}})",
     "stars_summary": "{{sum}} stars received · {{count}} reviews (avg. {{avg}})",
     "your_rating": "Your rating",
-    "login_to_rate": "Sign in to rate this profile",
+    "login_to_rate": "Log in to rate this profile",
     "remove_rating": "Remove my rating",
     "empty_stars": "No ratings yet.",
     "empty_comments": "No comments yet. Be the first to comment.",
@@ -184,15 +200,15 @@
     "replying_to": "Replying to {{name}}",
     "placeholder_reply": "Write a reply...",
     "placeholder_comment": "Write a comment...",
-    "login_to_interact": "Sign in to rate or comment",
-    "share_intro": "Check out {{name}}'s profile to respond to their goal:",
+    "login_to_interact": "Log in to rate or comment",
+    "share_intro": "Check out {{name}}'s profile to connect with their goal:",
     "share_copied": "Message copied:\n{{message}}",
     "report": {
       "default_reason": "User report",
       "title": "Report",
       "confirm_title": "Confirm report",
-      "confirm_prefix": "Are you sure you want to report ",
-      "confirm_suffix": "'s profile? After 3 reports, this profile will be automatically hidden.",
+      "confirm_prefix": "Are you sure you want to report the profile of ",
+      "confirm_suffix": "? After 3 reports, this profile will be automatically hidden.",
       "cancel": "Cancel",
       "confirm_btn": "Yes, report",
       "success_default": "Profile reported."
@@ -214,7 +230,7 @@
       "delete_star": "Unable to remove rating.",
       "send_reply": "Unable to send reply.",
       "send_comment": "Unable to send comment.",
-      "publish_failed": "Unable to publish the message.",
+      "publish_failed": "Unable to post message.",
       "delete_failed": "Unable to delete."
     }
   },
@@ -232,9 +248,9 @@
     "views_label": "views",
     "view_public_page": "View my public page",
     "share_link": "Share my link",
-    "share_intro": "Check out my profile on MEET to respond to my goal:",
+    "share_intro": "Check out my profile on MEET to connect with my goal:",
     "share_copied": "Message copied. You can paste it to share.",
-    "private_notice": "Your account is private: it does not appear in the profiles list. Switch to public to be discovered and receive stars and comments.",
+    "private_notice": "Your account is private: it does not appear in the profile feed. Switch to public to be discovered and receive stars and comments.",
     "quick_nav": {
       "boost": "Boost my profile",
       "verify": "Verify my profile",
@@ -254,11 +270,11 @@
       "friendship": "Friendship"
     },
     "your_objective_label": "Your goal",
-    "objective_placeholder": "Clearly describe the relationship you are looking for...",
+    "objective_placeholder": "Clearly describe the connection you are looking for...",
     "min_chars_hint": "{{count}}/10 characters minimum",
     "save_btn": "Save changes",
     "my_announcements": "My announcements ({{count}})",
-    "create_announcement": "Create an announcement",
+    "create_announcement": "Create announcement",
     "empty_announcements": "No announcements published yet.",
     "videos_attached": "🎬 {{count}} video(s) attached",
     "likes": "Likes",
@@ -290,23 +306,23 @@
     },
     "errors": {
       "session_expired": "Session expired.",
-      "upload_url_failed": "Unable to get upload authorization.",
+      "upload_url_failed": "Unable to obtain upload authorization.",
       "upload_storage_failed": "Failed to upload file to storage.",
       "permission_title": "Permission required",
       "permission_photos": "Allow access to your photos to change your avatar.",
-      "avatar_confirm_failed": "Error saving the photo.",
-      "upload_failed": "Error during upload.",
+      "avatar_confirm_failed": "Error saving photo.",
+      "upload_failed": "Upload error.",
       "update_profile_failed": "Unable to update profile.",
       "update_error": "Update error.",
-      "save_language_failed": "Unable to save the language.",
+      "save_language_failed": "Unable to save language.",
       "load_stars_failed": "Unable to load stars.",
       "load_comments_failed": "Unable to load comments.",
       "load_activity_error": "Error loading activity.",
-      "load_incomplete": "Incomplete load.",
+      "load_incomplete": "Incomplete loading.",
       "load_failed": "Unable to load.",
       "like_failed": "Unable to update like.",
       "send_failed": "Unable to send.",
-      "publish_failed": "Unable to publish the message.",
+      "publish_failed": "Unable to post message.",
       "delete_failed": "Unable to delete.",
       "send_reply_failed": "Unable to send reply."
     }
