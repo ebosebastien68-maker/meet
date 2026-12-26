@@ -16,13 +16,20 @@
     "errors": {
       "accept_terms": "Veuillez lire et accepter les conditions d’utilisation.",
       "register_failed": "Échec de l’inscription.",
-      "resend_failed": "Impossible de renvoyer l’email.",
+      "resend_failed": "Impossible de renvoyer le code.",
       "login_failed": "Identifiants incorrects.",
-      "forgot_failed": "Erreur lors de la demande."
+      "forgot_failed": "Erreur lors de la demande.",
+      "verify_failed": "Code invalide ou expiré.",
+      "reset_failed": "Impossible de réinitialiser le mot de passe.",
+      "invalid_otp": "Veuillez saisir un code de vérification valide (6 chiffres minimum).",
+      "password_too_short": "Le nouveau mot de passe doit contenir au moins 6 caractères.",
+      "passwords_mismatch": "Les mots de passe ne correspondent pas."
     },
     "alerts": {
-      "email_sent_title": "Email envoyé",
-      "email_sent_body": "Un nouvel email de confirmation vient d’être envoyé."
+      "code_sent_title": "Code envoyé",
+      "code_sent_body": "Un nouveau code de vérification vient d’être envoyé à votre adresse email.",
+      "email_verified_body": "Adresse email confirmée ! Vous pouvez maintenant vous connecter.",
+      "password_reset_body": "Votre mot de passe a été réinitialisé avec succès. Vous pouvez maintenant vous connecter."
     },
     "titles": {
       "write_to": "Écrire à {{name}}",
@@ -30,7 +37,7 @@
       "confirm_email": "Confirmez votre email",
       "login": "Connexion",
       "forgot_password": "Mot de passe oublié",
-      "email_sent": "Email envoyé"
+      "reset_password": "Nouveau mot de passe"
     },
     "labels": {
       "email": "Adresse Email",
@@ -39,6 +46,9 @@
       "private_account": "Compte Privé",
       "full_name": "Nom complet",
       "password": "Mot de passe",
+      "new_password": "Nouveau mot de passe",
+      "confirm_password": "Confirmer le mot de passe",
+      "otp_code": "Code de vérification",
       "objective": "Votre objectif",
       "objective_description": "Description de votre objectif"
     },
@@ -47,6 +57,8 @@
       "full_name": "Ex: Sébastien Ebo",
       "password_register": "Minimum 6 caractères",
       "password_login": "Votre mot de passe",
+      "confirm_password": "Répétez le mot de passe",
+      "otp_code": "000000",
       "objective_description": "Décrivez clairement la relation recherchée..."
     },
     "terms": {
@@ -58,7 +70,9 @@
     "buttons": {
       "register": "S'inscrire",
       "login": "Se connecter",
-      "send_email": "Envoyer l'email",
+      "send_code": "Envoyer le code",
+      "verify_code": "Vérifier le code",
+      "reset_password": "Réinitialiser le mot de passe",
       "go_to_login": "Aller à la connexion",
       "back_to_login": "Retour à la connexion"
     },
@@ -66,20 +80,22 @@
       "already_registered": "Déjà inscrit ? Se connecter",
       "no_account": "Pas encore de compte ? S'inscrire",
       "forgot_password": "Mot de passe oublié ?",
-      "resend_confirmation": "Renvoyer l’email de confirmation"
+      "resend_code": "Renvoyer le code",
+      "resend_code_wait": "Renvoyer le code ({{seconds}}s)",
+      "change_email": "Modifier l’adresse email"
     },
     "confirm_sent": {
-      "title": "Vérifiez votre boîte mail",
-      "body_prefix": "Un email de confirmation a été envoyé à ",
-      "body_suffix": ". Ouvrez le lien dans l’email pour activer votre compte, puis connectez-vous."
+      "title": "Saisissez votre code",
+      "body_prefix": "Un code de vérification a été envoyé à ",
+      "body_suffix": ". Saisissez-le ci-dessous pour activer votre compte."
     },
     "forgot": {
-      "helper": "Entrez votre adresse email pour recevoir un lien de réinitialisation de mot de passe."
+      "helper": "Entrez votre adresse email pour recevoir un code de réinitialisation de mot de passe."
     },
     "forgot_sent": {
-      "title": "Lien de réinitialisation envoyé",
-      "body_prefix": "Consultez votre boîte mail (",
-      "body_suffix": ") et cliquez sur le lien reçu pour définir votre nouveau mot de passe."
+      "title": "Code envoyé",
+      "body_prefix": "Saisissez le code envoyé à ",
+      "body_suffix": " puis choisissez votre nouveau mot de passe."
     }
   },
   "feed": {
