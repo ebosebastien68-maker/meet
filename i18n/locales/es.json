@@ -54,7 +54,7 @@
     },
     "placeholders": {
       "email": "ejemplo@correo.com",
-      "full_name": "Ej.: Sébastien Ebo",
+      "full_name": "Ej.: Apellido Nombre",
       "password_register": "Mínimo 6 caracteres",
       "password_login": "Tu contraseña",
       "confirm_password": "Repite la contraseña",
