@@ -1,4 +1,4 @@
-// components/AuthModal.tsx — Inscription / Connexion / Mot de passe oublié
+// components/AuthModal.tsx — Inscription / Vérification OTP / Connexion / Mot de passe oublié
 import React, { useState, useEffect } from 'react';
 import {
   StyleSheet, Text, View, TouchableOpacity, ActivityIndicator, Modal, TextInput,
@@ -41,6 +41,8 @@ export const CATEGORY_CONFIG: Record<
   friendship: { label: 'auth.categories.friendship', icon: 'people-outline', color: '#3B82F6', bg: 'rgba(59, 130, 246, 0.15)' },
 };
 
+const RESEND_COOLDOWN_SECONDS = 60;
+
 interface AuthModalProps {
   visible: boolean;
   initialMode: 'login' | 'register';
@@ -57,10 +59,16 @@ export default function AuthModal({
   const [authMode, setAuthMode] = useState<AuthMode>(initialMode);
   const [authLoading, setAuthLoading] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authSuccess, setAuthSuccess] = useState<string | null>(null);
 
   const [fullName, setFullName] = useState<string>('');
   const [email, setEmail] = useState<string>('');
   const [password, setPassword] = useState<string>('');
+  const [otpCode, setOtpCode] = useState<string>('');
+  const [newPassword, setNewPassword] = useState<string>('');
+  const [confirmPassword, setConfirmPassword] = useState<string>('');
+  const [resendCooldown, setResendCooldown] = useState<number>(0);
+
   const [accountType, setAccountType] = useState<AccountType>(initialAccountType);
   const [objectiveCategory, setObjectiveCategory] = useState<ObjectiveCategory>('business');
   const [objectiveDescription, setObjectiveDescription] = useState<string>('');
@@ -71,12 +79,36 @@ export default function AuthModal({
   useEffect(() => {
     if (visible) {
       setAuthError(null);
+      setAuthSuccess(null);
       setAuthMode(initialMode);
       setAccountType(initialAccountType);
       setAccepted(false);
       setShowTerms(false);
+      setOtpCode('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setResendCooldown(0);
     }
   }, [visible, initialMode, initialAccountType]);
+
+  // Compte à rebours avant de pouvoir renvoyer un code OTP
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setInterval(() => {
+      setResendCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendCooldown]);
+
+  const applyAccountLanguage = (accountLanguage: unknown) => {
+    if (
+      typeof accountLanguage === 'string' &&
+      (SUPPORTED_LANGUAGES as readonly string[]).includes(accountLanguage)
+    ) {
+      i18next.changeLanguage(accountLanguage);
+      saveStoredLanguage(accountLanguage as AppLanguage);
+    }
+  };
 
   // Appel commun à l'API /auth
   const callAuth = async (body: Record<string, unknown>, fallback: string) => {
@@ -86,12 +118,22 @@ export default function AuthModal({
       body: JSON.stringify(body),
     });
     const json = await response.json();
-    if (!response.ok) throw new Error(json.error || fallback);
+    if (!response.ok) {
+      const err: any = new Error(json.error || fallback);
+      err.code = json.code;
+      throw err;
+    }
     return json;
+  };
+
+  const failValidation = (message: string) => {
+    setAuthSuccess(null);
+    setAuthError(message);
   };
 
   const run = async (task: () => Promise<void>) => {
     setAuthError(null);
+    setAuthSuccess(null);
     setAuthLoading(true);
     try {
       await task();
@@ -104,7 +146,7 @@ export default function AuthModal({
 
   const handleRegister = () => {
     if (!accepted) {
-      setAuthError(t('auth.errors.accept_terms'));
+      failValidation(t('auth.errors.accept_terms'));
       return;
     }
     run(async () => {
@@ -118,54 +160,162 @@ export default function AuthModal({
         objective_category: accountType === 'public' ? objectiveCategory : undefined,
         objective_description: accountType === 'public' ? objectiveDescription.trim() : undefined,
       }, t('auth.errors.register_failed'));
+      setOtpCode('');
+      setResendCooldown(RESEND_COOLDOWN_SECONDS);
       setAuthMode('confirm_sent');
     });
   };
 
-  const handleResendConfirmation = () => run(async () => {
-    await callAuth(
-      { action: 'resend_confirmation', email: email.trim().toLowerCase() },
-      t('auth.errors.resend_failed')
-    );
-    Alert.alert(t('auth.alerts.email_sent_title'), t('auth.alerts.email_sent_body'));
-  });
-
-  const handleLogin = () => run(async () => {
-    const json = await callAuth(
-      { action: 'login', email: email.trim().toLowerCase(), password },
-      t('auth.errors.login_failed')
-    );
-    const newSession: AuthSession = {
-      access_token: json.access_token,
-      refresh_token: json.refresh_token,
-      user: json.user,
-      profile: json.profile,
-    };
-
-    // La langue enregistrée sur le compte s'applique à la connexion
-    const accountLanguage = json.profile?.language;
-    if (
-      typeof accountLanguage === 'string' &&
-      (SUPPORTED_LANGUAGES as readonly string[]).includes(accountLanguage)
-    ) {
-      i18next.changeLanguage(accountLanguage);
-      saveStoredLanguage(accountLanguage as AppLanguage);
+  const handleVerifyEmailOtp = () => {
+    const cleanCode = otpCode.replace(/\D/g, '');
+    if (cleanCode.length < 6) {
+      failValidation(t('auth.errors.invalid_otp'));
+      return;
     }
+    run(async () => {
+      const json = await callAuth(
+        { action: 'verify_email_otp', email: email.trim().toLowerCase(), token: cleanCode },
+        t('auth.errors.verify_failed')
+      );
 
-    setPassword('');
-    await onLoginSuccess(newSession);
-  });
+      if (json.access_token && json.refresh_token && json.user) {
+        applyAccountLanguage(json.profile?.language);
+        const newSession: AuthSession = {
+          access_token: json.access_token,
+          refresh_token: json.refresh_token,
+          user: json.user,
+          profile: json.profile ?? null,
+        };
+        setPassword('');
+        setOtpCode('');
+        await onLoginSuccess(newSession);
+        return;
+      }
+
+      setOtpCode('');
+      setResendCooldown(0);
+      setAuthSuccess(t('auth.alerts.email_verified_body'));
+      setAuthMode('login');
+    });
+  };
+
+  const handleResendConfirmation = () => {
+    if (resendCooldown > 0) return;
+    run(async () => {
+      await callAuth(
+        { action: 'resend_confirmation', email: email.trim().toLowerCase() },
+        t('auth.errors.resend_failed')
+      );
+      setResendCooldown(RESEND_COOLDOWN_SECONDS);
+      setAuthSuccess(t('auth.alerts.code_sent_body'));
+      Alert.alert(t('auth.alerts.code_sent_title'), t('auth.alerts.code_sent_body'));
+    });
+  };
+
+  const handleLogin = () => {
+    setAuthError(null);
+    setAuthSuccess(null);
+    setAuthLoading(true);
+    (async () => {
+      try {
+        const json = await callAuth(
+          { action: 'login', email: email.trim().toLowerCase(), password },
+          t('auth.errors.login_failed')
+        );
+        const newSession: AuthSession = {
+          access_token: json.access_token,
+          refresh_token: json.refresh_token,
+          user: json.user,
+          profile: json.profile,
+        };
+
+        // La langue enregistrée sur le compte s'applique à la connexion
+        applyAccountLanguage(json.profile?.language);
+
+        setPassword('');
+        await onLoginSuccess(newSession);
+      } catch (err: any) {
+        if (err?.code === 'EMAIL_NOT_CONFIRMED') {
+          setOtpCode('');
+          setResendCooldown(0);
+          setAuthMode('confirm_sent');
+        }
+        setAuthError(err.message);
+      } finally {
+        setAuthLoading(false);
+      }
+    })();
+  };
 
   const handleForgotPassword = () => run(async () => {
     await callAuth(
       { action: 'forgot_password', email: email.trim().toLowerCase() },
       t('auth.errors.forgot_failed')
     );
+    setOtpCode('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setResendCooldown(RESEND_COOLDOWN_SECONDS);
     setAuthMode('forgot_sent');
   });
 
+  const handleResendResetCode = () => {
+    if (resendCooldown > 0) return;
+    run(async () => {
+      await callAuth(
+        { action: 'forgot_password', email: email.trim().toLowerCase() },
+        t('auth.errors.resend_failed')
+      );
+      setResendCooldown(RESEND_COOLDOWN_SECONDS);
+      setAuthSuccess(t('auth.alerts.code_sent_body'));
+      Alert.alert(t('auth.alerts.code_sent_title'), t('auth.alerts.code_sent_body'));
+    });
+  };
+
+  const handleResetPassword = () => {
+    const cleanCode = otpCode.replace(/\D/g, '');
+    if (cleanCode.length < 6) {
+      failValidation(t('auth.errors.invalid_otp'));
+      return;
+    }
+    if (newPassword.length < 6) {
+      failValidation(t('auth.errors.password_too_short'));
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      failValidation(t('auth.errors.passwords_mismatch'));
+      return;
+    }
+    run(async () => {
+      await callAuth(
+        {
+          action: 'reset_password',
+          email: email.trim().toLowerCase(),
+          token: cleanCode,
+          new_password: newPassword,
+        },
+        t('auth.errors.reset_failed')
+      );
+      setOtpCode('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setPassword('');
+      setResendCooldown(0);
+      setAuthSuccess(t('auth.alerts.password_reset_body'));
+      setAuthMode('login');
+    });
+  };
+
   const goTo = (mode: AuthMode) => {
     setAuthError(null);
+    setAuthSuccess(null);
+    if (mode !== 'confirm_sent' && mode !== 'forgot_sent') {
+      setOtpCode('');
+    }
+    if (mode !== 'forgot_sent') {
+      setNewPassword('');
+      setConfirmPassword('');
+    }
     setAuthMode(mode);
   };
 
@@ -179,7 +329,7 @@ export default function AuthModal({
       <Text style={styles.inputLabel}>{label}</Text>
       <TextInput
         {...props}
-        style={[styles.input, props.multiline && styles.textArea]}
+        style={[styles.input, props.multiline && styles.textArea, props.style]}
         placeholderTextColor="#64748B"
         value={value}
         onChangeText={onChangeText}
@@ -190,6 +340,20 @@ export default function AuthModal({
   const emailField = field(t('auth.labels.email'), email, setEmail, {
     placeholder: t('auth.placeholders.email'), keyboardType: 'email-address', autoCapitalize: 'none',
   });
+
+  const otpField = field(
+    t('auth.labels.otp_code'),
+    otpCode,
+    (v) => setOtpCode(v.replace(/\D/g, '').slice(0, 10)),
+    {
+      placeholder: t('auth.placeholders.otp_code'),
+      keyboardType: 'number-pad',
+      autoComplete: 'one-time-code',
+      textContentType: 'oneTimeCode',
+      maxLength: 10,
+      style: styles.otpInput,
+    }
+  );
 
   const submit = (label: string, onPress: () => void, blocked = false) => (
     <TouchableOpacity
@@ -204,6 +368,20 @@ export default function AuthModal({
   const link = (label: string, onPress: () => void) => (
     <TouchableOpacity style={styles.switchLink} onPress={onPress} disabled={authLoading}>
       <Text style={styles.switchLinkText}>{label}</Text>
+    </TouchableOpacity>
+  );
+
+  const resendLink = (onPress: () => void) => (
+    <TouchableOpacity
+      style={styles.switchLink}
+      onPress={onPress}
+      disabled={authLoading || resendCooldown > 0}
+    >
+      <Text style={[styles.switchLinkText, resendCooldown > 0 && styles.switchLinkDisabled]}>
+        {resendCooldown > 0
+          ? t('auth.links.resend_code_wait', { seconds: resendCooldown })
+          : t('auth.links.resend_code')}
+      </Text>
     </TouchableOpacity>
   );
 
@@ -223,7 +401,7 @@ export default function AuthModal({
               {authMode === 'confirm_sent' && t('auth.titles.confirm_email')}
               {authMode === 'login' && t('auth.titles.login')}
               {authMode === 'forgot' && t('auth.titles.forgot_password')}
-              {authMode === 'forgot_sent' && t('auth.titles.email_sent')}
+              {authMode === 'forgot_sent' && t('auth.titles.reset_password')}
             </Text>
             <TouchableOpacity onPress={onClose}>
               <Ionicons name="close" size={24} color="#94A3B8" />
@@ -234,6 +412,12 @@ export default function AuthModal({
             {authError && (
               <View style={styles.modalErrorBox}>
                 <Text style={styles.modalErrorText}>{authError}</Text>
+              </View>
+            )}
+
+            {authSuccess && (
+              <View style={styles.modalSuccessBox}>
+                <Text style={styles.modalSuccessText}>{authSuccess}</Text>
               </View>
             )}
 
@@ -318,17 +502,22 @@ export default function AuthModal({
             )}
 
             {authMode === 'confirm_sent' && (
-              <View style={styles.infoPanel}>
-                <Ionicons name="mail-unread-outline" size={44} color="#3B82F6" />
-                <Text style={styles.infoPanelTitle}>{t('auth.confirm_sent.title')}</Text>
-                <Text style={styles.helperTextCenter}>
-                  {t('auth.confirm_sent.body_prefix')}
-                  <Text style={styles.emailHighlight}>{email}</Text>
-                  {t('auth.confirm_sent.body_suffix')}
-                </Text>
-                <View style={styles.full}>{submit(t('auth.buttons.go_to_login'), () => goTo('login'))}</View>
-                {link(t('auth.links.resend_confirmation'), handleResendConfirmation)}
-              </View>
+              <>
+                <View style={styles.infoPanel}>
+                  <Ionicons name="key-outline" size={44} color="#3B82F6" />
+                  <Text style={styles.infoPanelTitle}>{t('auth.confirm_sent.title')}</Text>
+                  <Text style={styles.helperTextCenter}>
+                    {t('auth.confirm_sent.body_prefix')}
+                    <Text style={styles.emailHighlight}>{email}</Text>
+                    {t('auth.confirm_sent.body_suffix')}
+                  </Text>
+                </View>
+                {otpField}
+                {submit(t('auth.buttons.verify_code'), handleVerifyEmailOtp)}
+                {resendLink(handleResendConfirmation)}
+                {link(t('auth.links.change_email'), () => goTo('register'))}
+                {link(t('auth.buttons.back_to_login'), () => goTo('login'))}
+              </>
             )}
 
             {authMode === 'login' && (
@@ -349,22 +538,34 @@ export default function AuthModal({
               <>
                 <Text style={styles.helperText}>{t('auth.forgot.helper')}</Text>
                 {emailField}
-                {submit(t('auth.buttons.send_email'), handleForgotPassword)}
+                {submit(t('auth.buttons.send_code'), handleForgotPassword)}
                 {link(t('auth.buttons.back_to_login'), () => goTo('login'))}
               </>
             )}
 
             {authMode === 'forgot_sent' && (
-              <View style={styles.infoPanel}>
-                <Ionicons name="checkmark-circle-outline" size={44} color="#10B981" />
-                <Text style={styles.infoPanelTitle}>{t('auth.forgot_sent.title')}</Text>
-                <Text style={styles.helperTextCenter}>
-                  {t('auth.forgot_sent.body_prefix')}
-                  <Text style={styles.emailHighlight}>{email}</Text>
-                  {t('auth.forgot_sent.body_suffix')}
-                </Text>
-                <View style={styles.full}>{submit(t('auth.buttons.back_to_login'), () => goTo('login'))}</View>
-              </View>
+              <>
+                <View style={styles.infoPanel}>
+                  <Ionicons name="shield-checkmark-outline" size={44} color="#10B981" />
+                  <Text style={styles.infoPanelTitle}>{t('auth.forgot_sent.title')}</Text>
+                  <Text style={styles.helperTextCenter}>
+                    {t('auth.forgot_sent.body_prefix')}
+                    <Text style={styles.emailHighlight}>{email}</Text>
+                    {t('auth.forgot_sent.body_suffix')}
+                  </Text>
+                </View>
+                {otpField}
+                {field(t('auth.labels.new_password'), newPassword, setNewPassword, {
+                  placeholder: t('auth.placeholders.password_register'), secureTextEntry: true,
+                })}
+                {field(t('auth.labels.confirm_password'), confirmPassword, setConfirmPassword, {
+                  placeholder: t('auth.placeholders.confirm_password'), secureTextEntry: true,
+                })}
+                {submit(t('auth.buttons.reset_password'), handleResetPassword)}
+                {resendLink(handleResendResetCode)}
+                {link(t('auth.links.change_email'), () => goTo('forgot'))}
+                {link(t('auth.buttons.back_to_login'), () => goTo('login'))}
+              </>
             )}
           </ScrollView>
         </View>
@@ -384,14 +585,16 @@ const styles = StyleSheet.create({
   modalTitle: { fontSize: 18, fontWeight: '800', color: '#FFFFFF', flex: 1, paddingRight: 8 },
   modalErrorBox: { backgroundColor: 'rgba(239, 68, 68, 0.15)', borderWidth: 1, borderColor: '#EF4444', padding: 10, borderRadius: 10, marginBottom: 12 },
   modalErrorText: { color: '#FCA5A5', fontSize: 13 },
-  infoPanel: { alignItems: 'center', paddingVertical: 10 },
+  modalSuccessBox: { backgroundColor: 'rgba(16, 185, 129, 0.15)', borderWidth: 1, borderColor: '#10B981', padding: 10, borderRadius: 10, marginBottom: 12 },
+  modalSuccessText: { color: '#6EE7B7', fontSize: 13 },
+  infoPanel: { alignItems: 'center', paddingTop: 10 },
   infoPanelTitle: { color: '#FFFFFF', fontSize: 17, fontWeight: '800', marginTop: 12, marginBottom: 8 },
   helperText: { color: '#CBD5E1', fontSize: 13, lineHeight: 19, marginBottom: 14 },
-  helperTextCenter: { color: '#CBD5E1', fontSize: 13, lineHeight: 20, textAlign: 'center', marginBottom: 12 },
+  helperTextCenter: { color: '#CBD5E1', fontSize: 13, lineHeight: 20, textAlign: 'center', marginBottom: 6 },
   emailHighlight: { color: '#FFFFFF', fontWeight: '700' },
-  full: { width: '100%' },
   inputLabel: { color: '#CBD5E1', fontSize: 12, fontWeight: '700', marginBottom: 6, marginTop: 10 },
   input: { backgroundColor: '#070E26', borderWidth: 1, borderColor: 'rgba(148, 163, 184, 0.25)', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, color: '#FFFFFF', fontSize: 14 },
+  otpInput: { textAlign: 'center', fontSize: 20, fontWeight: '800', letterSpacing: 6, paddingVertical: 14 },
   textArea: { minHeight: 84, textAlignVertical: 'top' },
   row: { flexDirection: 'row', gap: 8 },
   typeOption: { flex: 1, paddingVertical: 10, paddingHorizontal: 8, borderRadius: 10, borderWidth: 1, borderColor: 'rgba(148, 163, 184, 0.25)', alignItems: 'center', backgroundColor: '#070E26' },
@@ -408,6 +611,7 @@ const styles = StyleSheet.create({
   submitBtn: { backgroundColor: '#3B82F6', borderRadius: 12, paddingVertical: 14, alignItems: 'center', marginTop: 18 },
   submitBtnBlocked: { opacity: 0.45 },
   submitBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
-  switchLink: { marginTop: 14, alignItems: 'center', paddingVertical: 6 },
+  switchLink: { marginTop: 12, alignItems: 'center', paddingVertical: 6 },
   switchLinkText: { color: '#93C5FD', fontSize: 13, fontWeight: '600' },
+  switchLinkDisabled: { color: '#64748B' },
 });
