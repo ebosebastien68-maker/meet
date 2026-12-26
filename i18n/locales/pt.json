@@ -1,10 +1,9 @@
-
 {
   "install": {
     "title": "Instale o MEET",
     "description": "Adicione o MEET à sua tela inicial para encontrá-lo facilmente.",
-    "help_ios": "No Safari, toque em Compartilhar e depois em «Adicionar à Tela de Início».",
-    "help_other": "Abra o menu ⋮ do navegador e depois «Instalar aplicativo» ou «Adicionar à tela inicial».",
+    "help_ios": "No Safari, toque em Compartilhar e depois em “Adicionar à Tela de Início”.",
+    "help_other": "Abra o menu ⋮ do navegador e depois toque em “Instalar aplicativo” ou “Adicionar à tela inicial”.",
     "button": "Instalar",
     "later": "Mais tarde"
   },
@@ -17,38 +16,50 @@
     "errors": {
       "accept_terms": "Por favor, leia e aceite os termos de uso.",
       "register_failed": "Falha no cadastro.",
-      "resend_failed": "Não foi possível reenviar o e-mail.",
+      "resend_failed": "Não foi possível reenviar o código.",
       "login_failed": "Credenciais incorretas.",
-      "forgot_failed": "Erro ao processar a solicitação."
+      "forgot_failed": "Erro ao processar a solicitação.",
+      "verify_failed": "Código inválido ou expirado.",
+      "reset_failed": "Não foi possível redefinir a senha.",
+      "invalid_otp": "Digite um código de verificação válido (mínimo de 6 dígitos).",
+      "password_too_short": "A nova senha deve ter pelo menos 6 caracteres.",
+      "passwords_mismatch": "As senhas não coincidem."
     },
     "alerts": {
-      "email_sent_title": "E-mail enviado",
-      "email_sent_body": "Um novo e-mail de confirmação acabou de ser enviado."
+      "code_sent_title": "Código enviado",
+      "code_sent_body": "Um novo código de verificação acabou de ser enviado para o seu e-mail.",
+      "email_verified_body": "E-mail confirmado! Você já pode entrar.",
+      "password_reset_body": "Sua senha foi redefinida com sucesso. Você já pode entrar."
     },
     "titles": {
       "write_to": "Escrever para {{name}}",
       "create_account": "Criar uma conta",
       "confirm_email": "Confirme seu e-mail",
       "login": "Entrar",
-      "forgot_password": "Esqueceu a senha",
-      "email_sent": "E-mail enviado"
+      "forgot_password": "Esqueci minha senha",
+      "reset_password": "Nova senha"
     },
     "labels": {
       "email": "Endereço de e-mail",
       "account_type": "Tipo de conta",
-      "public_account": "Conta Pública (Visível)",
-      "private_account": "Conta Privada",
+      "public_account": "Conta pública (Visível)",
+      "private_account": "Conta privada",
       "full_name": "Nome completo",
       "password": "Senha",
+      "new_password": "Nova senha",
+      "confirm_password": "Confirmar senha",
+      "otp_code": "Código de verificação",
       "objective": "Seu objetivo",
       "objective_description": "Descrição do seu objetivo"
     },
     "placeholders": {
       "email": "exemplo@email.com",
-      "full_name": "Ex: Sébastien Ebo",
-      "password_register": "Mínimo 6 caracteres",
+      "full_name": "Ex.: Sébastien Ebo",
+      "password_register": "Mínimo de 6 caracteres",
       "password_login": "Sua senha",
-      "objective_description": "Descreva claramente o relacionamento que procura..."
+      "confirm_password": "Repita a senha",
+      "otp_code": "000000",
+      "objective_description": "Descreva claramente a relação que você procura..."
     },
     "terms": {
       "a11y_label": "Aceitar os termos",
@@ -57,30 +68,34 @@
       "suffix": "."
     },
     "buttons": {
-      "register": "Cadastrar",
+      "register": "Cadastrar-se",
       "login": "Entrar",
-      "send_email": "Enviar e-mail",
+      "send_code": "Enviar código",
+      "verify_code": "Verificar código",
+      "reset_password": "Redefinir senha",
       "go_to_login": "Ir para o login",
       "back_to_login": "Voltar para o login"
     },
     "links": {
-      "already_registered": "Já tem uma conta? Entrar",
-      "no_account": "Ainda não tem conta? Cadastrar",
+      "already_registered": "Já tem conta? Entrar",
+      "no_account": "Ainda não tem conta? Cadastre-se",
       "forgot_password": "Esqueceu a senha?",
-      "resend_confirmation": "Reenviar e-mail de confirmação"
+      "resend_code": "Reenviar código",
+      "resend_code_wait": "Reenviar código ({{seconds}}s)",
+      "change_email": "Alterar endereço de e-mail"
     },
     "confirm_sent": {
-      "title": "Verifique sua caixa de entrada",
-      "body_prefix": "Um e-mail de confirmação foi enviado para ",
-      "body_suffix": ". Abra o link no e-mail para ativar sua conta e depois faça login."
+      "title": "Digite seu código",
+      "body_prefix": "Um código de verificação foi enviado para ",
+      "body_suffix": ". Digite-o abaixo para ativar sua conta."
     },
     "forgot": {
-      "helper": "Digite seu endereço de e-mail para receber um link de redefinição de senha."
+      "helper": "Digite seu endereço de e-mail para receber um código de redefinição de senha."
     },
     "forgot_sent": {
-      "title": "Link de redefinição enviado",
-      "body_prefix": "Verifique sua caixa de entrada (",
-      "body_suffix": ") e clique no link recebido para definir sua nova senha."
+      "title": "Código enviado",
+      "body_prefix": "Digite o código enviado para ",
+      "body_suffix": " e escolha sua nova senha."
     }
   },
   "feed": {
@@ -91,7 +106,7 @@
       "my_profile": "Meu perfil",
       "logout": "Sair",
       "clear_search": "Limpar pesquisa",
-      "change_language": "Mudar idioma"
+      "change_language": "Alterar idioma"
     },
     "buttons": {
       "login": "Entrar",
@@ -114,18 +129,18 @@
     },
     "self_chat": {
       "title": "Informação",
-      "body": "Você não pode iniciar uma conversa consigo mesmo."
+      "body": "Você não pode iniciar uma conversa com você mesmo."
     },
     "empty": {
       "no_search_results": "Nenhum perfil corresponde à sua pesquisa.",
       "all_seen_title": "Você viu todos os perfis!",
       "all_seen_all": "Novos perfis chegarão em breve. Enquanto isso, confira os anúncios abaixo.",
-      "all_seen_category": "Tente outra categoria ou veja os anúncios abaixo.",
+      "all_seen_category": "Tente outra categoria ou confira os anúncios abaixo.",
       "no_public_profiles": "Nenhuma conta pública corresponde a este filtro."
     },
     "announcements_count": "Anúncios ({{count}})",
     "end_of_list": {
-      "title": "Você percorreu todo o feed",
+      "title": "Você chegou ao fim do feed",
       "body": "Não há mais perfis nem anúncios no momento. Volte em breve!"
     },
     "language_modal_title": "Escolher idioma"
@@ -143,20 +158,20 @@
     "empty_comments": "Nenhum comentário neste anúncio.",
     "default_user": "Usuário",
     "reply": "Responder",
-    "replying_to": "Resposta para {{name}}",
+    "replying_to": "Respondendo a {{name}}",
     "placeholder_reply": "Escrever uma resposta...",
     "placeholder_comment": "Escrever um comentário...",
     "login_to_interact": "Entre para curtir ou comentar",
     "a11y": {
-      "like": "Curtir o anúncio",
-      "view_likes": "Ver as curtidas",
+      "like": "Curtir anúncio",
+      "view_likes": "Ver curtidas",
       "comments": "Comentários do anúncio",
       "close_image": "Fechar imagem"
     },
     "errors": {
       "load_incomplete": "Carregamento incompleto.",
       "load_failed": "Não foi possível carregar.",
-      "like_failed": "Não foi possível atualizar a curtida.",
+      "like_failed": "Não foi possível alterar a curtida.",
       "send_failed": "Não foi possível enviar.",
       "publish_failed": "Não foi possível publicar a mensagem.",
       "delete_failed": "Não foi possível excluir."
@@ -169,9 +184,9 @@
     "objective_label": "OBJETIVO",
     "no_description": "Nenhuma descrição informada.",
     "message_btn": "Mensagem",
-    "send_message_btn": "Enviar mensagem",
+    "send_message_btn": "Enviar uma mensagem",
     "full_profile": "Perfil completo",
-    "shrink": "Reduzir",
+    "shrink": "Recolher",
     "stars_tab": "Estrelas ({{count}})",
     "comments_tab": "Comentários ({{count}})",
     "stars_summary": "{{sum}} estrelas recebidas · {{count}} avaliações (méd. {{avg}})",
@@ -182,11 +197,11 @@
     "empty_comments": "Nenhum comentário. Seja o primeiro a comentar.",
     "default_user": "Usuário",
     "reply": "Responder",
-    "replying_to": "Resposta para {{name}}",
+    "replying_to": "Respondendo a {{name}}",
     "placeholder_reply": "Escrever uma resposta...",
     "placeholder_comment": "Escrever um comentário...",
     "login_to_interact": "Entre para avaliar ou comentar",
-    "share_intro": "Confira o perfil de {{name}} para responder ao objetivo dele(a):",
+    "share_intro": "Conheça o perfil de {{name}} para se conectar com seu objetivo:",
     "share_copied": "Mensagem copiada:\n{{message}}",
     "report": {
       "default_reason": "Denúncia de usuário",
@@ -224,7 +239,7 @@
     "back": "Voltar",
     "error_title": "Erro",
     "default_user": "Usuário",
-    "change_photo": "Alterar foto",
+    "change_photo": "Trocar foto",
     "uploading": "Enviando...",
     "objective_label": "Objetivo",
     "no_description": "Nenhuma descrição informada.",
@@ -233,13 +248,13 @@
     "views_label": "visualizações",
     "view_public_page": "Ver minha página pública",
     "share_link": "Compartilhar meu link",
-    "share_intro": "Confira meu perfil no MEET para responder ao meu objetivo:",
+    "share_intro": "Conheça meu perfil no MEET para se conectar com meu objetivo:",
     "share_copied": "Mensagem copiada. Você pode colá-la para compartilhar.",
-    "private_notice": "Sua conta é privada: ela não aparece na lista de perfis. Mude para pública para ser descoberto(a) e receber estrelas e comentários.",
+    "private_notice": "Sua conta é privada: ela não aparece na lista de perfis. Mude para pública para ser descoberto e receber estrelas e comentários.",
     "quick_nav": {
       "boost": "Impulsionar meu perfil",
       "verify": "Verificar meu perfil",
-      "info": "Saiba Mais"
+      "info": "O que saber"
     },
     "edit_title": "Editar meu perfil",
     "language_label": "Idioma",
@@ -248,7 +263,7 @@
     "visibility_private": "Privada (oculta)",
     "full_name_label": "Nome completo",
     "full_name_placeholder": "Seu nome completo",
-    "category_label": "Categoria de objetivo",
+    "category_label": "Categoria do objetivo",
     "categories": {
       "business": "Negócios",
       "love": "Amor",
@@ -256,7 +271,7 @@
     },
     "your_objective_label": "Seu objetivo",
     "objective_placeholder": "Descreva claramente a relação que você procura...",
-    "min_chars_hint": "{{count}}/10 caracteres mínimo",
+    "min_chars_hint": "{{count}}/10 caracteres no mínimo",
     "save_btn": "Salvar alterações",
     "my_announcements": "Meus anúncios ({{count}})",
     "create_announcement": "Criar um anúncio",
@@ -276,12 +291,12 @@
     "empty_comments": "Nenhum comentário no momento.",
     "you_badge": "Você",
     "reply": "Responder",
-    "replying_to": "Resposta para {{name}}",
+    "replying_to": "Respondendo a {{name}}",
     "placeholder_reply": "Escrever uma resposta...",
     "placeholder_comment": "Escrever um comentário...",
     "a11y": {
-      "like_announcement": "Curtir o anúncio",
-      "view_likes": "Ver as curtidas",
+      "like_announcement": "Curtir anúncio",
+      "view_likes": "Ver curtidas",
       "announcement_comments": "Comentários do anúncio"
     },
     "messages": {
@@ -296,16 +311,16 @@
       "permission_title": "Permissão necessária",
       "permission_photos": "Permita o acesso às suas fotos para alterar seu avatar.",
       "avatar_confirm_failed": "Erro ao salvar a foto.",
-      "upload_failed": "Erro durante o envio.",
+      "upload_failed": "Erro ao enviar o arquivo.",
       "update_profile_failed": "Não foi possível atualizar o perfil.",
-      "update_error": "Erro de atualização.",
+      "update_error": "Erro na atualização.",
       "save_language_failed": "Não foi possível salvar o idioma.",
       "load_stars_failed": "Não foi possível carregar as estrelas.",
       "load_comments_failed": "Não foi possível carregar os comentários.",
       "load_activity_error": "Erro ao carregar a atividade.",
       "load_incomplete": "Carregamento incompleto.",
       "load_failed": "Não foi possível carregar.",
-      "like_failed": "Não foi possível atualizar a curtida.",
+      "like_failed": "Não foi possível alterar a curtida.",
       "send_failed": "Não foi possível enviar.",
       "publish_failed": "Não foi possível publicar a mensagem.",
       "delete_failed": "Não foi possível excluir.",
