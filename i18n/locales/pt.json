@@ -54,7 +54,7 @@
     },
     "placeholders": {
       "email": "exemplo@email.com",
-      "full_name": "Ex.: Sébastien Ebo",
+      "full_name": "Ex.: Sobrenome Nome",
       "password_register": "Mínimo de 6 caracteres",
       "password_login": "Sua senha",
       "confirm_password": "Repita a senha",
