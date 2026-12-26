@@ -54,7 +54,7 @@
     },
     "placeholders": {
       "email": "exemple@email.com",
-      "full_name": "Ex: nom prénom",
+      "full_name": "Ex: Nom Prénom",
       "password_register": "Minimum 6 caractères",
       "password_login": "Votre mot de passe",
       "confirm_password": "Répétez le mot de passe",
