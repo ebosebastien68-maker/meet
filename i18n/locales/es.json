@@ -16,13 +16,20 @@
     "errors": {
       "accept_terms": "Por favor, lee y acepta los términos de uso.",
       "register_failed": "Error al registrarse.",
-      "resend_failed": "No se pudo reenviar el correo.",
+      "resend_failed": "No se pudo reenviar el código.",
       "login_failed": "Credenciales incorrectas.",
-      "forgot_failed": "Error al procesar la solicitud."
+      "forgot_failed": "Error al procesar la solicitud.",
+      "verify_failed": "Código inválido o caducado.",
+      "reset_failed": "No se pudo restablecer la contraseña.",
+      "invalid_otp": "Introduce un código de verificación válido (mínimo 6 dígitos).",
+      "password_too_short": "La nueva contraseña debe tener al menos 6 caracteres.",
+      "passwords_mismatch": "Las contraseñas no coinciden."
     },
     "alerts": {
-      "email_sent_title": "Correo enviado",
-      "email_sent_body": "Se acaba de enviar un nuevo correo de confirmación."
+      "code_sent_title": "Código enviado",
+      "code_sent_body": "Se acaba de enviar un nuevo código de verificación a tu correo electrónico.",
+      "email_verified_body": "¡Correo electrónico confirmado! Ya puedes iniciar sesión.",
+      "password_reset_body": "Tu contraseña se ha restablecido correctamente. Ya puedes iniciar sesión."
     },
     "titles": {
       "write_to": "Escribir a {{name}}",
@@ -30,23 +37,28 @@
       "confirm_email": "Confirma tu correo",
       "login": "Iniciar sesión",
       "forgot_password": "Contraseña olvidada",
-      "email_sent": "Correo enviado"
+      "reset_password": "Nueva contraseña"
     },
     "labels": {
       "email": "Correo electrónico",
       "account_type": "Tipo de cuenta",
-      "public_account": "Cuenta Pública (Visible)",
-      "private_account": "Cuenta Privada",
+      "public_account": "Cuenta pública (Visible)",
+      "private_account": "Cuenta privada",
       "full_name": "Nombre completo",
       "password": "Contraseña",
+      "new_password": "Nueva contraseña",
+      "confirm_password": "Confirmar contraseña",
+      "otp_code": "Código de verificación",
       "objective": "Tu objetivo",
       "objective_description": "Descripción de tu objetivo"
     },
     "placeholders": {
-      "email": "ejemplo@email.com",
-      "full_name": "Ej: Sébastien Ebo",
+      "email": "ejemplo@correo.com",
+      "full_name": "Ej.: Sébastien Ebo",
       "password_register": "Mínimo 6 caracteres",
       "password_login": "Tu contraseña",
+      "confirm_password": "Repite la contraseña",
+      "otp_code": "000000",
       "objective_description": "Describe claramente la relación que buscas..."
     },
     "terms": {
@@ -58,28 +70,32 @@
     "buttons": {
       "register": "Registrarse",
       "login": "Iniciar sesión",
-      "send_email": "Enviar correo",
+      "send_code": "Enviar código",
+      "verify_code": "Verificar código",
+      "reset_password": "Restablecer contraseña",
       "go_to_login": "Ir a iniciar sesión",
       "back_to_login": "Volver a iniciar sesión"
     },
     "links": {
       "already_registered": "¿Ya tienes cuenta? Iniciar sesión",
-      "no_account": "¿Aún no tienes cuenta? Registrarse",
+      "no_account": "¿Aún no tienes cuenta? Regístrate",
       "forgot_password": "¿Olvidaste tu contraseña?",
-      "resend_confirmation": "Reenviar correo de confirmación"
+      "resend_code": "Reenviar código",
+      "resend_code_wait": "Reenviar código ({{seconds}}s)",
+      "change_email": "Cambiar correo electrónico"
     },
     "confirm_sent": {
-      "title": "Revisa tu bandeja de entrada",
-      "body_prefix": "Se ha enviado un correo de confirmación a ",
-      "body_suffix": ". Abre el enlace del correo para activar tu cuenta y luego inicia sesión."
+      "title": "Introduce tu código",
+      "body_prefix": "Se ha enviado un código de verificación a ",
+      "body_suffix": ". Introdúcelo a continuación para activar tu cuenta."
     },
     "forgot": {
-      "helper": "Introduce tu correo electrónico para recibir un enlace de restablecimiento de contraseña."
+      "helper": "Introduce tu correo electrónico para recibir un código de restablecimiento de contraseña."
     },
     "forgot_sent": {
-      "title": "Enlace de restablecimiento enviado",
-      "body_prefix": "Consulta tu bandeja de entrada (",
-      "body_suffix": ") y haz clic en el enlace recibido para establecer tu nueva contraseña."
+      "title": "Código enviado",
+      "body_prefix": "Introduce el código enviado a ",
+      "body_suffix": " y elige tu nueva contraseña."
     }
   },
   "feed": {
@@ -103,11 +119,11 @@
     "loading_profiles": "Cargando perfiles públicos...",
     "errors": {
       "load_profiles": "Error al cargar los perfiles.",
-      "server_unreachable": "No se pudo contactar con el servidor."
+      "server_unreachable": "No se puede contactar con el servidor."
     },
     "logout_confirm": {
       "title": "Cerrar sesión",
-      "body": "¿Deseas cerrar sesión en tu cuenta?",
+      "body": "¿Quieres cerrar la sesión de tu cuenta?",
       "cancel": "Cancelar",
       "confirm": "Cerrar sesión"
     },
@@ -119,7 +135,7 @@
       "no_search_results": "Ningún perfil coincide con tu búsqueda.",
       "all_seen_title": "¡Has visto todos los perfiles!",
       "all_seen_all": "Pronto llegarán nuevos perfiles. Mientras tanto, descubre los anuncios de abajo.",
-      "all_seen_category": "Prueba otra categoría o consulta los anuncios de abajo.",
+      "all_seen_category": "Prueba con otra categoría o consulta los anuncios de abajo.",
       "no_public_profiles": "Ninguna cuenta pública coincide con este filtro."
     },
     "announcements_count": "Anuncios ({{count}})",
@@ -131,8 +147,8 @@
   },
   "announcement": {
     "badge": "Anuncio",
-    "watch_video": "Ver vídeo",
-    "watch_video_n": "Ver vídeo {{index}}",
+    "watch_video": "Ver video",
+    "watch_video_n": "Ver video {{index}}",
     "likes": "Me gusta",
     "like_this": "Dar me gusta a este anuncio",
     "unlike_this": "Quitar mi me gusta",
@@ -142,20 +158,20 @@
     "empty_comments": "No hay comentarios en este anuncio.",
     "default_user": "Usuario",
     "reply": "Responder",
-    "replying_to": "Respuesta a {{name}}",
+    "replying_to": "Respondiendo a {{name}}",
     "placeholder_reply": "Escribir una respuesta...",
     "placeholder_comment": "Escribir un comentario...",
     "login_to_interact": "Inicia sesión para dar me gusta o comentar",
     "a11y": {
       "like": "Dar me gusta al anuncio",
-      "view_likes": "Ver los me gusta",
+      "view_likes": "Ver me gusta",
       "comments": "Comentarios del anuncio",
-      "close_image": "Cerrar la imagen"
+      "close_image": "Cerrar imagen"
     },
     "errors": {
       "load_incomplete": "Carga incompleta.",
       "load_failed": "No se pudo cargar.",
-      "like_failed": "No se pudo actualizar el me gusta.",
+      "like_failed": "No se pudo modificar el me gusta.",
       "send_failed": "No se pudo enviar.",
       "publish_failed": "No se pudo publicar el mensaje.",
       "delete_failed": "No se pudo eliminar."
@@ -177,21 +193,21 @@
     "your_rating": "Tu valoración",
     "login_to_rate": "Inicia sesión para valorar este perfil",
     "remove_rating": "Quitar mi valoración",
-    "empty_stars": "No hay valoraciones por el momento.",
-    "empty_comments": "No hay comentarios. Sé el primero en comentar.",
+    "empty_stars": "Aún no hay valoraciones.",
+    "empty_comments": "Aún no hay comentarios. Sé el primero en comentar.",
     "default_user": "Usuario",
     "reply": "Responder",
-    "replying_to": "Respuesta a {{name}}",
+    "replying_to": "Respondiendo a {{name}}",
     "placeholder_reply": "Escribir una respuesta...",
     "placeholder_comment": "Escribir un comentario...",
     "login_to_interact": "Inicia sesión para valorar o comentar",
-    "share_intro": "Descubre el perfil de {{name}} para responder a su objetivo:",
+    "share_intro": "Descubre el perfil de {{name}} para conectar con su objetivo:",
     "share_copied": "Mensaje copiado:\n{{message}}",
     "report": {
       "default_reason": "Denuncia de usuario",
       "title": "Denuncia",
       "confirm_title": "Confirmar denuncia",
-      "confirm_prefix": "¿Estás seguro de que quieres denunciar el perfil de ",
+      "confirm_prefix": "¿Seguro que quieres denunciar el perfil de ",
       "confirm_suffix": "? A partir de 3 denuncias, este perfil se ocultará automáticamente.",
       "cancel": "Cancelar",
       "confirm_btn": "Sí, denunciar",
@@ -202,7 +218,7 @@
       "star_other": "{{count}} estrellas",
       "share": "Compartir perfil",
       "report": "Denunciar",
-      "view_stars": "Ver las estrellas",
+      "view_stars": "Ver estrellas",
       "comments": "Comentarios",
       "expand": "Ampliar perfil"
     },
@@ -232,9 +248,9 @@
     "views_label": "vistas",
     "view_public_page": "Ver mi página pública",
     "share_link": "Compartir mi enlace",
-    "share_intro": "Descubre mi perfil en MEET para responder a mi objetivo:",
-    "share_copied": "Mensaje copiado. Puedes pegarlo para compartirlo.",
-    "private_notice": "Tu cuenta es privada: no aparece en la lista de perfiles. Cambia a pública para ser descubierto y recibir estrellas y comentarios.",
+    "share_intro": "Descubre mi perfil en MEET para conectar con mi objetivo:",
+    "share_copied": "Mensaje copiado. Ya puedes pegarlo para compartirlo.",
+    "private_notice": "Tu cuenta es privada: no aparece en la lista de perfiles. Cambia a pública para que te descubran y recibir estrellas y comentarios.",
     "quick_nav": {
       "boost": "Impulsar mi perfil",
       "verify": "Verificar mi perfil",
@@ -247,7 +263,7 @@
     "visibility_private": "Privada (oculta)",
     "full_name_label": "Nombre completo",
     "full_name_placeholder": "Tu nombre completo",
-    "category_label": "Categoría de objetivo",
+    "category_label": "Categoría del objetivo",
     "categories": {
       "business": "Negocios",
       "love": "Amor",
@@ -259,8 +275,8 @@
     "save_btn": "Guardar cambios",
     "my_announcements": "Mis anuncios ({{count}})",
     "create_announcement": "Crear un anuncio",
-    "empty_announcements": "Ningún anuncio publicado por el momento.",
-    "videos_attached": "🎬 {{count}} vídeo(s) adjunto(s)",
+    "empty_announcements": "Aún no has publicado ningún anuncio.",
+    "videos_attached": "🎬 {{count}} video(s) adjunto(s)",
     "likes": "Me gusta",
     "like": "Me gusta",
     "unlike": "Quitar mi me gusta",
@@ -270,41 +286,41 @@
     "empty_likes": "Ningún me gusta por el momento.",
     "empty_announcement_comments": "No hay comentarios en este anuncio.",
     "stars_received_title": "Estrellas recibidas ({{sum}}) · {{count}} valoraciones",
-    "empty_stars": "Ninguna valoración recibida por el momento.",
+    "empty_stars": "Aún no has recibido valoraciones.",
     "comments_received_title": "Comentarios ({{count}})",
-    "empty_comments": "No hay comentarios por el momento.",
+    "empty_comments": "Ningún comentario por el momento.",
     "you_badge": "Tú",
     "reply": "Responder",
-    "replying_to": "Respuesta a {{name}}",
+    "replying_to": "Respondiendo a {{name}}",
     "placeholder_reply": "Escribir una respuesta...",
     "placeholder_comment": "Escribir un comentario...",
     "a11y": {
       "like_announcement": "Dar me gusta al anuncio",
-      "view_likes": "Ver los me gusta",
+      "view_likes": "Ver me gusta",
       "announcement_comments": "Comentarios del anuncio"
     },
     "messages": {
       "avatar_updated": "Foto de perfil actualizada.",
-      "profile_saved": "Perfil guardado con éxito.",
+      "profile_saved": "Perfil guardado correctamente.",
       "language_saved": "Idioma guardado."
     },
     "errors": {
-      "session_expired": "Sesión expirada.",
+      "session_expired": "Sesión caducada.",
       "upload_url_failed": "No se pudo obtener la autorización de subida.",
-      "upload_storage_failed": "Error al subir el archivo al almacenamiento.",
-      "permission_title": "Permiso requerido",
+      "upload_storage_failed": "Error al enviar el archivo al almacenamiento.",
+      "permission_title": "Permiso necesario",
       "permission_photos": "Permite el acceso a tus fotos para cambiar tu avatar.",
       "avatar_confirm_failed": "Error al guardar la foto.",
-      "upload_failed": "Error durante la subida.",
+      "upload_failed": "Error al subir el archivo.",
       "update_profile_failed": "No se pudo actualizar el perfil.",
-      "update_error": "Error de actualización.",
+      "update_error": "Error al actualizar.",
       "save_language_failed": "No se pudo guardar el idioma.",
       "load_stars_failed": "No se pudieron cargar las estrellas.",
       "load_comments_failed": "No se pudieron cargar los comentarios.",
       "load_activity_error": "Error al cargar la actividad.",
       "load_incomplete": "Carga incompleta.",
       "load_failed": "No se pudo cargar.",
-      "like_failed": "No se pudo actualizar el me gusta.",
+      "like_failed": "No se pudo modificar el me gusta.",
       "send_failed": "No se pudo enviar.",
       "publish_failed": "No se pudo publicar el mensaje.",
       "delete_failed": "No se pudo eliminar.",
